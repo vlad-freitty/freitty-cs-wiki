@@ -8939,7 +8939,8 @@ function monPrepare(){
   const deals = (D.deals || []).map(d => {
     const won = WON.includes(d.st) || WON.some(x => d.ent?.[x]) && !LOST.includes(d.st);
     return {...d, crT:Date.parse(d.cr), grp:d.insta ? 'insta' : !d.own ? 'client' : isCs(d.oid) ? 'cs' : 'other',
-      out:won ? 'won' : LOST.includes(d.st) ? 'lost' : 'open', paid:d.st === PAID || !!d.ent?.[PAID], lostBy:d.st === '1368516785' ? 'us' : d.st === '1369952598' ? 'client' : null};
+      out:won ? 'won' : LOST.includes(d.st) ? 'lost' : 'open', paid:d.st === PAID || !!d.ent?.[PAID],
+      arr:!LOST.includes(d.st) && (['1368516781','1368516782','1368516783','1368516784',PAID].includes(d.st) || !!d.ent?.['1368516781']), lostBy:d.st === '1368516785' ? 'us' : d.st === '1369952598' ? 'client' : null};
   });
   const norms = {};
   OPEN.forEach(s => { const v = deals.filter(d => d.ent?.[s] && d.ex?.[s]).map(d => Date.parse(d.ex[s]) - Date.parse(d.ent[s])).filter(x => x >= 0); norms[s] = {p75:quant(v, .75), n:v.length}; });
@@ -9427,35 +9428,38 @@ function monResults(){
   const coh = dealsIn(a, b).filter(d => MON.dgrp === 'all' || d.grp === MON.dgrp);
   const res = coh.filter(d => d.out !== 'open'); const won = res.filter(d => d.out === 'won');
   const lostUs = coh.filter(d => d.lostBy === 'us').length, lostCl = coh.filter(d => d.lostBy === 'client').length;
-  const paid = coh.filter(d => d.paid); const rev = paid.reduce((x, d) => x + (d.amt || 0), 0);
+  // Revenue: every order that reached Arrived To Hub or later and was not cancelled; «paid» is the part already in Paid
+  const arr = coh.filter(d => d.arr); const rev = arr.reduce((x, d) => x + (d.amt || 0), 0);
+  const paidRev = arr.filter(d => d.paid).reduce((x, d) => x + (d.amt || 0), 0);
   const p0 = res.length ? won.length / res.length : 0;
   // location base rates over all 13 weeks (bigger base than the period)
   const base = {}; P.deals.filter(d => d.out !== 'open' && d.grp !== 'other').forEach(d => { const k = d.loc || '—'; const o = base[k] || (base[k] = {k:0, n:0}); o.n++; if (d.out === 'won') o.k++; });
   const pLoc = d => { const o = base[d.loc || '—']; return o && o.n >= 10 ? o.k / o.n : p0; };
   const G = [['all','Усі'],['cs','Створені КС'],['client','Клієнт без власника'],['insta','Insta (FR)']];
-  let h = `<section class="mon-sec"><h2>Результати ордерів</h2><p class="sub">Ордери, створені за ${dsUa(a)}–${dsUa(b)}. Виконаний — дійшов до Processed, Closed або Paid. Скасований — Cancelled By Us або Customer Cancelled. Решта ще відкриті й у частку не входять. Біля частки — 95% довірчий інтервал (метод Вілсона): що менше ордерів, то він ширший.</p>
+  let h = `<section class="mon-sec"><h2>Результати ордерів</h2><p class="sub">Ордери, створені за ${dsUa(a)}–${dsUa(b)}. Виконаний — дійшов до Processed, Closed або Paid. Скасований — Cancelled By Us або Customer Cancelled. Решта ще відкриті й у частку не входять. Виручка — сума (amount) усіх нескасованих ордерів, що дійшли до Arrived To Hub або далі; оплачено — ті з них, що вже в Paid. Біля частки — 95% довірчий інтервал (метод Вілсона): що менше ордерів, то він ширший.</p>
     <div class="svcchips" style="margin-bottom:12px">${G.map(([k, l]) => `<button data-mon-dgrp="${k}" class="${MON.dgrp === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="mon-h">
       <div class="hc"><div class="t">Створено</div><div class="v">${coh.length}</div><div class="d">Відкритих ${coh.length - res.length}</div></div>
       <div class="hc"><div class="t">Виконано</div><div class="v">${res.length ? Math.round(p0 * 100) + '%' : '—'}</div><div class="d">${won.length} з ${res.length} закритих${res.length ? ` · інтервал ${wilson(won.length, res.length).map(x => Math.round(x * 100)).join('–')}%` : ''}</div></div>
       <div class="hc"><div class="t">Скасовано</div><div class="v">${lostUs + lostCl}</div><div class="d">Нами ${lostUs} · клієнтом ${lostCl}</div></div>
-      <div class="hc"><div class="t">Оплачено</div><div class="v">${monMoney(rev)}</div><div class="d">${paid.length} ордерів · середній чек ${paid.length ? monMoney(rev / paid.length) : '—'}</div></div>
+      <div class="hc"><div class="t">Виручка від Arrived To Hub</div><div class="v">${monMoney(rev)}</div><div class="d">${arr.length} ордерів · середній чек ${arr.length ? monMoney(rev / arr.length) : '—'}</div></div>
+      <div class="hc"><div class="t">З неї оплачено</div><div class="v">${monMoney(paidRev)}</div><div class="d">Чекає оплати ${monMoney(rev - paidRev)} (Arrived, In Progress, Processed, Closed)</div></div>
     </div>`;
   // by operator (deal owner), compared with their location mix
-  const byOp = {}; coh.filter(d => d.grp === 'cs' && d.oid).forEach(d => { const o = byOp[d.oid] || (byOp[d.oid] = {id:d.oid, all:0, k:0, n:0, e:0, v:0, lost:0, rev:0, paidN:0}); o.all++; if (d.out !== 'open'){ o.n++; o.e += pLoc(d); o.v += pLoc(d) * (1 - pLoc(d)); if (d.out === 'won') o.k++; else o.lost++; } if (d.paid){ o.rev += d.amt || 0; o.paidN++; } });
+  const byOp = {}; coh.filter(d => d.grp === 'cs' && d.oid).forEach(d => { const o = byOp[d.oid] || (byOp[d.oid] = {id:d.oid, all:0, k:0, n:0, e:0, v:0, lost:0, rev:0, paidN:0}); o.all++; if (d.out !== 'open'){ o.n++; o.e += pLoc(d); o.v += pLoc(d) * (1 - pLoc(d)); if (d.out === 'won') o.k++; else o.lost++; } if (d.arr){ o.rev += d.amt || 0; o.paidN++; if (d.paid) o.paid = (o.paid || 0) + (d.amt || 0); } });
   const ops = Object.values(byOp).sort((x, y) => y.rev - x.rev);
   if (MON.dgrp === 'all' || MON.dgrp === 'cs') h += `<h3 class="mon-h3">По операторах (власник угоди)</h3>
-    ${ops.length ? `<div class="tbl"><table><thead><tr><th>Оператор</th><th class="num">Ордерів</th><th class="num">Виконано</th><th class="num">Скасовано</th><th class="num">Частка виконаних, 95%</th><th class="num">Факт / очікування</th><th class="num">Оплачено</th><th class="num">Середній чек</th></tr></thead><tbody>
+    ${ops.length ? `<div class="tbl"><table><thead><tr><th>Оператор</th><th class="num">Ордерів</th><th class="num">Виконано</th><th class="num">Скасовано</th><th class="num">Частка виконаних, 95%</th><th class="num">Факт / очікування</th><th class="num">Виручка</th><th class="num">З неї оплачено</th><th class="num">Середній чек</th></tr></thead><tbody>
     ${ops.map(o => { const r = o.e ? o.k / o.e : null; const z = o.v ? (o.k - o.e) / Math.sqrt(o.v) : 0; return `<tr><td><button class="lnk" data-mon-opset="${esc(o.id)}">${esc(opName(o.id))}</button></td><td class="num">${o.all}</td><td class="num">${o.k}</td><td class="num">${o.lost}</td><td class="num">${ciS(o.k, o.n)}</td>
-      <td class="num">${r == null ? '—' : `<span class="chip ${o.n < 15 ? '' : z > 1.96 ? 'ok' : z < -1.96 ? 'crit' : ''}" title="Очікувано ${o.e.toFixed(1)} виконаних з урахуванням локацій, факт ${o.k}">${r.toFixed(2).replace('.', ',')}</span>`}</td><td class="num">${monMoney(o.rev)}</td><td class="num">${o.paidN ? monMoney(o.rev / o.paidN) : '—'}</td></tr>`; }).join('')}
+      <td class="num">${r == null ? '—' : `<span class="chip ${o.n < 15 ? '' : z > 1.96 ? 'ok' : z < -1.96 ? 'crit' : ''}" title="Очікувано ${o.e.toFixed(1)} виконаних з урахуванням локацій, факт ${o.k}">${r.toFixed(2).replace('.', ',')}</span>`}</td><td class="num">${monMoney(o.rev)}</td><td class="num">${monMoney(o.paid || 0)}</td><td class="num">${o.paidN ? monMoney(o.rev / o.paidN) : '—'}</td></tr>`; }).join('')}
     </tbody></table></div>
     <p class="small muted">«Факт / очікування»: скільки ордерів оператор виконав, поділене на те, скільки виконав би середній оператор з тими самими локаціями (непряма стандартизація, як у порівнянні лікарень). 1,00 — як очікувано. Зеленим або червоним позначено лише відхилення, яке виходить за звичайний розкид (|z| > 1,96, від 15 закритих ордерів). Сирий відсоток без цієї поправки порівнює локації, а не людей.</p>
     ${funnelPlot(ops.filter(o => o.n).map(o => ({name:opName(o.id), k:o.k, n:o.n})), p0, 'Частка виконаних ордерів по операторах')}` : '<div class="empty">За період немає ордерів, створених КС.</div>'}`;
   // by location
-  const byLoc = {}; coh.forEach(d => { const k = d.loc || 'Не вказано'; const o = byLoc[k] || (byLoc[k] = {name:k, all:0, k:0, n:0, us:0, cl:0, rev:0, paidN:0}); o.all++; if (d.out !== 'open'){ o.n++; if (d.out === 'won') o.k++; } if (d.lostBy === 'us') o.us++; if (d.lostBy === 'client') o.cl++; if (d.paid){ o.rev += d.amt || 0; o.paidN++; } });
+  const byLoc = {}; coh.forEach(d => { const k = d.loc || 'Не вказано'; const o = byLoc[k] || (byLoc[k] = {name:k, all:0, k:0, n:0, us:0, cl:0, rev:0, paidN:0}); o.all++; if (d.out !== 'open'){ o.n++; if (d.out === 'won') o.k++; } if (d.lostBy === 'us') o.us++; if (d.lostBy === 'client') o.cl++; if (d.arr){ o.rev += d.amt || 0; o.paidN++; if (d.paid) o.paid = (o.paid || 0) + (d.amt || 0); } });
   const locs = Object.values(byLoc).sort((x, y) => y.all - x.all);
-  h += `<h3 class="mon-h3">По локаціях</h3>${locs.length ? `<div class="tbl"><table><thead><tr><th>Локація</th><th class="num">Ордерів</th><th class="num">Частка виконаних, 95%</th><th class="num">Скасовано нами</th><th class="num">Скасовано клієнтом</th><th class="num">Оплачено</th><th class="num">Середній чек</th></tr></thead><tbody>
-    ${locs.map(o => `<tr><td>${esc(o.name)}</td><td class="num">${o.all}</td><td class="num">${ciS(o.k, o.n)}</td><td class="num">${o.us}</td><td class="num">${o.cl}</td><td class="num">${monMoney(o.rev)}</td><td class="num">${o.paidN ? monMoney(o.rev / o.paidN) : '—'}</td></tr>`).join('')}</tbody></table></div>
+  h += `<h3 class="mon-h3">По локаціях</h3>${locs.length ? `<div class="tbl"><table><thead><tr><th>Локація</th><th class="num">Ордерів</th><th class="num">Частка виконаних, 95%</th><th class="num">Скасовано нами</th><th class="num">Скасовано клієнтом</th><th class="num">Виручка</th><th class="num">З неї оплачено</th><th class="num">Середній чек</th></tr></thead><tbody>
+    ${locs.map(o => `<tr><td>${esc(o.name)}</td><td class="num">${o.all}</td><td class="num">${ciS(o.k, o.n)}</td><td class="num">${o.us}</td><td class="num">${o.cl}</td><td class="num">${monMoney(o.rev)}</td><td class="num">${monMoney(o.paid || 0)}</td><td class="num">${o.paidN ? monMoney(o.rev / o.paidN) : '—'}</td></tr>`).join('')}</tbody></table></div>
     ${funnelPlot(locs.filter(o => o.n).map(o => ({name:o.name, k:o.k, n:o.n})), p0, 'Частка виконаних ордерів по локаціях')}` : '<div class="empty">Немає ордерів.</div>'}`;
   // time between stages (median, hours)
   const STG = [['Створено → Accepted', null, '1368516780'], ['Accepted → Arrived', '1368516780', '1368516781'], ['Arrived → Processed', '1368516781', '1368516783'], ['Processed → Closed', '1368516783', '1368516784'], ['Closed → Paid', '1368516784', '1369952597'], ['Створено → Paid', null, '1369952597']];
