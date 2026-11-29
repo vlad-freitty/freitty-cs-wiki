@@ -1340,6 +1340,34 @@ a.kb{color:var(--fg)} a.kb.pri{color:var(--accent-fg)}
 .sh-chi{font-size:12px;line-height:16px;color:var(--muted);font-family:var(--mono)}
 .mon-err{border:1px solid color-mix(in srgb,var(--crit) 45%,transparent);background:var(--crit-soft);color:var(--crit);border-radius:var(--r-card);padding:12px 16px;margin:0 0 16px;font-size:14px;line-height:20px}
 .mon-info{border:1px solid var(--line);background:var(--surface-2);border-radius:var(--r-card);padding:12px 16px;margin:0 0 16px;font-size:14px;line-height:20px}
+.mon-ctl{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 16px;margin:0 0 24px;display:flex;flex-direction:column;gap:8px}
+.mon-ctl .mon-bar{margin:0}
+.mon-bar .lbl{font-size:12px;line-height:16px;color:var(--muted);font-weight:500;min-width:72px}
+.mon-h3{font-size:16px;line-height:24px;font-weight:500;margin:16px 0 8px}
+.mon-two{display:grid;grid-template-columns:1fr;gap:16px}
+#mon .tbl td.num{white-space:nowrap}
+.mon-chart{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 16px}
+.mon-chart svg{width:100%;height:auto;display:block}
+.mon-chart text{font-family:var(--mono);font-size:12px;fill:var(--muted)}
+.mon-chart .grid{stroke:var(--line);stroke-width:1}
+.s-ans{fill:var(--accent);background:var(--accent)}
+.s-miss{fill:var(--crit);background:var(--crit)}
+.s-out{fill:var(--g-teal);background:var(--g-teal)}
+.s-outn{fill:color-mix(in srgb,var(--g-teal) 35%,transparent);background:color-mix(in srgb,var(--g-teal) 35%,transparent)}
+.s-cs{fill:var(--accent);background:var(--accent)}
+.s-client{fill:var(--warn);background:var(--warn)}
+.s-insta{fill:var(--g-violet);background:var(--g-violet)}
+.tbl th.sortable{cursor:pointer;white-space:nowrap}
+.tbl th.sortable.on{color:var(--accent)}
+.tbl th.sortable.on::after{content:" ↓"}
+.mon-mx td,.mon-mx th{white-space:nowrap}
+.mon-mx td:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
+.mon-hm{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 16px}
+.hm{display:grid;grid-template-columns:32px repeat(24,minmax(24px,1fr));gap:2px;min-width:680px}
+.hm span{font-size:12px;line-height:16px;text-align:center}
+.hm .hh{font-family:var(--mono);color:var(--muted)}
+.hm .hd{color:var(--muted);text-align:left}
+.hm .hc2{height:24px;line-height:24px;border-radius:4px;background:var(--surface-2);font-variant-numeric:tabular-nums}
 @media (min-width:900px){.mon-h{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:560px){.mon-meta{margin-left:0}.hc .v{font-size:24px;line-height:32px}}
 
@@ -7008,7 +7036,7 @@ function userMenuHtml(){
   const link = (href, icon, label) => `<a href="${href}" role="menuitem">${ic(icon)}<span>${label}</span></a>`;
   return `<div class="dd-who"><span class="avatar">${esc(initialsOf(WU.name || WU.email))}</span><div style="min-width:0"><b>${esc(WU.name || 'Ви')}</b><span>${esc(WU.email || '')}</span><div style="margin-top:4px"><span class="acc ${acc}">${esc(ACCESS_NAME[acc])}</span></div></div></div>
   ${link('#me', 'check', 'Мої ознайомлення')}${link('#settings', 'gear', 'Налаштування')}${link('#roles', 'shield', 'Політика ролей')}
-  ${S.admin ? `<hr>${link('#team', 'users', 'Команда і призначення')}${link('#journal', 'list', 'Журнал ознайомлень')}` : ''}
+  ${S.admin ? `<hr>${link('#team', 'users', 'Команда і доступ')}${link('#journal', 'list', 'Журнал ознайомлень')}` : ''}
   <hr><div class="dd-lbl">Тема</div><div class="themes">${[['system','Як у системі'],['light','Світла'],['dark','Темна']].map(([k, l]) => `<button data-theme-set="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <hr><a href="/api/auth/logout" role="menuitem">${ic('logout')}<span>Вийти</span></a>`;
 }
@@ -7796,7 +7824,7 @@ function sideHtml(route){
   let h = group('work', 'Робота', 'brief', '--g-blue', item('home','Що робити, коли…', {icon:'home'}) + (S.offsite ? '' : item('me','Мої ознайомлення', {icon:'check'})) + item('newbie','Шлях новачка', {icon:'grad'}) + CARDS.map(c => item('card-'+c.id, c.title, {icon:'clipboard'})).join(''));
   h += group('prices', 'Склади і ціни', 'map', '--g-green', PRICE_TOOLS.map(t => item(t.route, t.title, {icon:t.icon})).join(''), PRICE_TOOLS.length);
   if (S.admin && !S.offsite) h += group('mon', 'Моніторинг', 'gauge', '--g-orange', item('monitor','Моніторинг КС', {icon:'chart'}));
-  if (S.admin) h += group('admin', 'Адміністрування', 'shieldok', '--g-violet', item('team','Команда і призначення', {icon:'users'}) + item('journal','Журнал ознайомлень', {icon:'list'}));
+  if (S.admin) h += group('admin', 'Адміністрування', 'shieldok', '--g-violet', item('team','Команда і доступ', {icon:'users'}) + item('journal','Журнал ознайомлень', {icon:'list'}));
   if (GUIDE.length) h += group('guide', 'Посібник КС', 'headset', '--g-teal', GUIDE.map(g => item('guide-'+g.id, guideTitle(g), g.id === '00' ? {icon:'star'} : {num:g.id})).join(''), GUIDE.length);
   if (LEG_OK) h += group('tools', 'Інструменти', 'wrench', '--g-amber', TOOLS.map(t => item('tool-'+t.p, legTitle('tool', t.p), {icon:TOOL_IC[t.p]})).join(''), TOOLS.length);
   for (const t of Object.keys(TYPES)){
@@ -8534,19 +8562,11 @@ function viewSettings(){
   h += `<details class="blk" id="st-look" open><summary><h2>Вигляд</h2></summary><div style="padding-bottom:12px">
    <div class="setrow"><div class="lbl"><b>Тема</b><span>Зберігається в цьому браузері</span></div><div class="themes" style="padding:0;min-width:260px">${[['system','Як у системі'],['light','Світла'],['dark','Темна']].map(([k, l]) => `<button data-theme-set="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
    <div class="setrow"><div class="lbl"><b>Бокове меню</b><span>Можна також ховати кнопкою зліва вгорі</span></div><label class="row small"><input type="checkbox" id="setSide" ${store.get('noside') === true ? '' : 'checked'}> Показувати</label></div></div></details>`;
-  if (isAdminLevel()){
-    const people = teamPeople();
-    const can = (from, to) => { const R = {member:0, manager:1, admin:2}; const top = Math.max(R[from]||0, R[to]||0); return top >= 2 ? acc === 'owner' : true; };
-    h += `<details class="blk" id="st-access" open><summary><h2>Рівні доступу людей</h2></summary>
-     <p class="small muted">Керівник бачить команду і журнал та призначає документи. Адміністратор ще й змінює обов'язкові документи для посад і призначає Керівників. Адміністратора призначає лише Власник. <a href="#roles">Політика ролей</a></p>
-     ${!S.teamLoaded ? '<div class="empty">Завантажую…</div>' : !people.length ? '<div class="empty">Людей ще немає: вони з\'являються після першого входу і вибору посади або після додавання в «Команда і призначення».</div>' : `<div class="tbl"><table><thead><tr><th>Людина</th><th>Посада</th><th>Рівень доступу</th></tr></thead><tbody>
-     ${people.filter(p => p.id !== WU?.id).map(p => `<tr><td><div class="who">${avatar(p.id)}${nameSpan(p.id)}</div></td><td class="small">${esc(ROLE_NAME[p.role] || '—')}</td>
-       <td><select class="fld" data-setaccess="${esc(p.id)}" aria-label="Рівень доступу">${['member','manager','admin'].map(k => `<option value="${k}" ${p.access === k ? 'selected' : ''} ${can(p.access, k) ? '' : 'disabled'}>${ACCESS_NAME[k]}</option>`).join('')}</select></td></tr>`).join('')}
-     </tbody></table></div>`}
-     <p class="small muted" style="padding-bottom:12px">Власники вікі задаються списком WIKI_ADMINS у налаштуваннях Vercel і тут не показуються як змінні.</p></details>
-     <details class="blk" id="st-matrix"><summary><h2>Обов'язкові документи для посад</h2></summary>${matrixEditor()}</details>`;
-  } else if (S.admin){
-    h += `<details class="blk" id="st-mgr" open><summary><h2>Керування командою</h2></summary><div class="rel" style="padding-bottom:12px"><a href="#team">Команда і призначення</a><a href="#journal">Журнал ознайомлень</a></div></details>`;
+  if (S.admin){
+    h += `<details class="blk" id="st-mgr" open><summary><h2>Команда і правила</h2></summary><div style="padding-bottom:12px">
+     <div class="setrow"><div class="lbl"><b>Команда і доступ</b><span>Посади, рівні доступу, призначення документів і стан ознайомлень — на одній сторінці</span></div><a class="kb sm" href="#team">Відкрити</a></div>
+     <div class="setrow"><div class="lbl"><b>Політика ролей</b><span>Що дозволяє кожен рівень доступу${isAdminLevel() ? ' і обов\'язкові документи для посад (тут їх і змінюють)' : ''}</span></div><a class="kb sm" href="#roles">Відкрити</a></div>
+     <div class="setrow"><div class="lbl"><b>Журнал ознайомлень</b><span>REG-13: усі ознайомлення і зміни доступу</span></div><a class="kb sm" href="#journal">Відкрити</a></div></div></details>`;
   }
   return h + `</article></div>`;
 }
@@ -8563,15 +8583,16 @@ function viewRoles(){
   const acc = myAccess();
   return `<div class="wrap"><div class="eyebrow">POL-21 · проєкт на затвердження</div><h1 class="ptitle">Політика ролей</h1>
   <p class="lead">Дві речі визначають, що людина робить у вікі. <b>Рівень доступу</b> — які дії їй дозволені. <b>Посада</b> — з якими документами вона зобов'язана ознайомитись. Повний текст правил — <a href="#doc-POL-21">POL-21</a>.</p>
-  ${window.__WIKI_USER__ ? `<div class="note small">Ваш рівень доступу: <span class="acc ${acc}">${esc(ACCESS_NAME[acc])}</span>. ${isAdminLevel() ? 'Рівні доступу людям ви призначаєте в <a href="#settings">Налаштуваннях</a>.' : ''}</div>` : ''}
+  ${window.__WIKI_USER__ ? `<div class="note small">Ваш рівень доступу: <span class="acc ${acc}">${esc(ACCESS_NAME[acc])}</span>. ${S.admin ? 'Посади і рівні доступу людям — у <a href="#team">Команда і доступ</a>.' : ''}</div>` : ''}
   <details class="blk" id="rl-access" open><summary><h2>Рівні доступу</h2></summary>
   <div class="tbl perm"><table><thead><tr><th>Дія</th>${['member','manager','admin','owner'].map(k => `<th class="c">${ACCESS_NAME[k]}</th>`).join('')}</tr></thead><tbody>
   ${PERMS.map(([t, ...v]) => `<tr><td>${esc(t)}</td>${v.map(x => x ? '<td class="y">✓</td>' : '<td class="n">—</td>').join('')}</tr>`).join('')}
   <tr><td class="small muted">Хто має цей рівень</td>${['member','manager','admin','owner'].map(k => `<td class="small muted">${esc(ACCESS_ABOUT[k])}</td>`).join('')}</tr>
-  </tbody></table></div><p class="small muted" style="padding-bottom:12px">Ці правила перевіряє сервер вікі, а не лише сторінка: людина без потрібного рівня не може виконати дію навіть напряму. Кожна зміна рівня доступу записується в журнал REG-13.</p></details>
+  </tbody></table></div><p class="small muted" style="padding-bottom:12px">Ці правила перевіряє сервер вікі, а не лише сторінка: людина без потрібного рівня не може виконати дію навіть напряму. Тому таблицю тут не редагують: зміна правил — це зміна коду вікі і нова версія POL-21. Кожна зміна рівня доступу людини записується в журнал REG-13.</p></details>
   <details class="blk" id="rl-roles" open><summary><h2>Посади і обов'язкові документи</h2></summary><div class="tbl"><table><thead><tr><th>Посада</th><th>Хто це</th><th>Обов'язкові документи</th>${S.admin?'<th class="num">Людей</th>':''}</tr></thead><tbody>
   ${ROLES.map(r => { const req = roleReq(r.id); return `<tr><td><b>${esc(r.name)}</b><div class="small muted">${inline(r.src)}</div></td><td class="small">${esc(r.about)}</td><td><div class="rel">${req.map(c => `<a href="#doc-${slug(c)}">${c}</a>`).join('') || '<span>—</span>'}</div></td>${S.admin?`<td class="num">${counts[r.id]||0}</td>`:''}</tr>`; }).join('')}
-  </tbody></table></div><p class="small muted" style="padding-bottom:12px">Посаду людині призначає Керівник або Адміністратор; поки її не призначено, людина обирає посаду сама в «Мої ознайомлення». Перелік документів для посад змінює Адміністратор.</p></details></div>`;
+  </tbody></table></div><p class="small muted" style="padding-bottom:12px">Посаду людині призначає Керівник або Адміністратор; поки її не призначено, людина обирає посаду сама в «Мої ознайомлення». Перелік документів для посад змінює Адміністратор${isAdminLevel() ? ' — нижче' : ''}.</p></details>
+  ${isAdminLevel() ? `<details class="blk" id="rl-edit"><summary><h2>Змінити обов'язкові документи для посад</h2></summary>${matrixEditor()}</details>` : ''}</div>`;
 }
 function viewMe(){
   let h = `<div class="wrap"><div class="eyebrow">REG-13 · мої записи</div><h1 class="ptitle">Мої ознайомлення</h1>`;
@@ -8659,7 +8680,7 @@ function personStats(p){
 const avatar = id => `<img data-av="${esc(id)}" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`;
 const nameSpan = id => `<span data-pid="${esc(id)}">…</span>`;
 function viewTeam(){
-  let h = `<div class="wrap"><div class="eyebrow">Адміністрування</div><h1 class="ptitle">Команда і призначення</h1>`;
+  let h = `<div class="wrap"><div class="eyebrow">Адміністрування</div><h1 class="ptitle">Команда і доступ</h1>`;
   if (!S.admin) return h + `<div class="empty">Ця сторінка доступна керівнику CS і редакторам вікі.</div></div>`;
   const people = teamPeople().filter(p => !TEAM.roleFilter || p.role === TEAM.roleFilter);
   let gaps = 0, done = 0, late = 0;
@@ -8675,19 +8696,27 @@ function viewTeam(){
    <div style="display:flex;gap:8px;flex-wrap:wrap"><div class="pick" style="flex:1;min-width:220px"><input id="teamQ" class="fld" style="width:100%" placeholder="Ім'я колеги" value="${esc(TEAM.q)}" autocomplete="off"><div class="opts" id="teamOpts" hidden></div></div>
    <select id="teamRoleNew" class="fld">${ROLES.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></div>
    <p class="small muted" style="margin:8px 0 0">${window.__WIKI_USER__ ? 'У пошуку є ті, хто хоч раз увійшов у вікі робочим акаунтом Microsoft. Новій людині спершу надішліть посилання на вікі.' : 'Щоб людина могла відмічати ознайомлення, поділіться вікі з нею з рівнем доступу Contributor.'}</p></div></details>
-  <div class="filters"><select id="teamRoleFilter"><option value="">Усі ролі</option>${ROLES.map(r => `<option value="${r.id}" ${TEAM.roleFilter===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></div>`;
+  <div class="filters"><select id="teamRoleFilter"><option value="">Усі посади</option>${ROLES.map(r => `<option value="${r.id}" ${TEAM.roleFilter===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select></div>`;
   if (!S.teamLoaded) h += `<div class="empty">Завантажую команду…</div>`;
   else if (!people.length) h += `<div class="empty">Поки нікого немає. Людина з'являється тут, коли ви додали її вище або коли вона сама обрала роль у «Мої ознайомлення».</div>`;
-  else h += `<div class="tbl"><table><thead><tr><th>Людина</th><th>Роль</th><th class="num">Виконано</th><th class="num">Прострочено</th><th></th></tr></thead><tbody>
+  const WU = window.__WIKI_USER__; const accMe = myAccess();
+  const canAcc = (from, to) => { const R = {member:0, manager:1, admin:2}; const top = Math.max(R[from]||0, R[to]||0); return top >= 2 ? accMe === 'owner' : isAdminLevel(); };
+  const accCell = p => p.id === WU?.id ? `<span class="acc ${accMe}">${esc(ACCESS_NAME[accMe])}</span><div class="small muted">це ви</div>`
+    : !isAdminLevel() ? `<span class="acc ${p.access}">${esc(ACCESS_NAME[p.access])}</span>`
+    : `<select class="fld" data-setaccess="${esc(p.id)}" aria-label="Рівень доступу">${['member','manager','admin'].map(k => `<option value="${k}" ${p.access === k ? 'selected' : ''} ${canAcc(p.access, k) ? '' : 'disabled'}>${ACCESS_NAME[k]}</option>`).join('')}</select>`;
+  if (S.teamLoaded && people.length) h += `<p class="small muted">Посада визначає обов'язкові документи, рівень доступу — що людина може робити у вікі. Рівень Керівника призначає Адміністратор або Власник, Адміністратора — лише Власник. Власники задаються списком WIKI_ADMINS у Vercel. <a href="#roles">Політика ролей</a></p>`;
+  if (!S.teamLoaded || !people.length) {}
+  else h += `<div class="tbl"><table><thead><tr><th>Людина</th><th>Посада</th><th>Рівень доступу</th><th class="num">Виконано</th><th class="num">Прострочено</th><th></th></tr></thead><tbody>
   ${people.map(p => { const s = personStats(p);
     return `<tr><td><div class="who">${avatar(p.id)}${nameSpan(p.id)}</div></td>
-    <td><select class="fld" data-setrole="${esc(p.id)}" aria-label="Роль">${p.role?'':'<option value="">—</option>'}${ROLES.map(r => `<option value="${r.id}" ${p.role===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select>${p.role && !p.assigned?'<div class="small muted">обрано самостійно</div>':''}</td>
+    <td><select class="fld" data-setrole="${esc(p.id)}" aria-label="Посада">${p.role?'':'<option value="">—</option>'}${ROLES.map(r => `<option value="${r.id}" ${p.role===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select>${p.role && !p.assigned?'<div class="small muted">обрано самостійно</div>':''}</td>
+    <td>${accCell(p)}</td>
     <td class="num">${s.ok}/${s.req.length}</td><td class="num" style="${s.late?'color:var(--crit);font-weight:600':''}">${s.late}</td>
     <td><button class="kb sm" data-assign="${esc(p.id)}">${TEAM.assignFor===p.id?'Закрити':'Призначити документи'}</button></td></tr>
-    ${TEAM.assignFor===p.id ? `<tr><td colspan="5">${assignPanel(p)}</td></tr>` : ''}`; }).join('')}
+    ${TEAM.assignFor===p.id ? `<tr><td colspan="6">${assignPanel(p)}</td></tr>` : ''}`; }).join('')}
   </tbody></table></div>`;
   h += `<details class="blk" id="tm-mx"><summary><h2>Матриця: люди × документи</h2></summary>${matrixGrid(people)}</details>`;
-  h += isAdminLevel() ? `<details class="blk" id="tm-roles"><summary><h2>Обов'язкові документи для посад</h2></summary>${matrixEditor()}</details>` : `<p class="small muted">Обов'язкові документи для посад змінює Адміністратор (<a href="#roles">політика ролей</a>).</p>`;
+  h += `<p class="small muted">Обов'язкові документи для кожної посади — у <a href="#roles">Політиці ролей</a>${isAdminLevel() ? ', там їх і змінюють' : '; змінює їх Адміністратор'}.</p>`;
   return h + `</div>`;
 }
 function assignPanel(p){
@@ -8783,7 +8812,7 @@ async function exportCsv(){
 /* ---------------- CS monitoring (#monitor): calls and orders from HubSpot, by shift ---------------- */
 // Shifts are set in Kyiv time; a shift that crosses midnight belongs to the day it starts. Everything is shown in Kyiv and Chicago.
 const TZK = 'Europe/Kyiv', TZC = 'America/Chicago';
-const MON = {data:null, prep:null, loading:false, err:null, period:'today', day:null, shift:'all', line:'all', edit:null, saving:false, msg:'', tries:0, timer:null};
+const MON = {data:null, prep:null, loading:false, err:null, period:'7d', from:null, to:null, gran:'auto', day:null, shift:'all', line:'all', op:'all', mx:'ans', opSort:'ans', edit:null, saving:false, msg:'', tries:0, timer:null};
 const MON_FAM = [
   {id:'sales', name:'Продажі першого дзвінка', q:['Deal','Channel Transfer','General Inquiry','Scout','Qualified Interrupted']},
   {id:'existing', name:'Існуючий ордер', q:['Follow Up / Update','External Driver']},
@@ -8851,7 +8880,7 @@ function monPrepare(){
   const D = MON.data; if (!D) return null;
   const now = Date.parse(D.now) || Date.now();
   const quals = (D.calls?.quals || []).map(monQ); const lines = D.calls?.lines || [];
-  const calls = (D.calls?.rows || []).map(r => ({t:r[0] * 1000, dir:r[1], st:r[2], q:r[3] >= 0 ? quals[r[3]] : null, dur:r[4] >= 0 ? r[4] : null, line:r[5] >= 0 ? lines[r[5]] : null, ph:r[6] || ''}));
+  const calls = (D.calls?.rows || []).map(r => ({t:r[0] * 1000, dir:r[1], st:r[2], q:r[3] >= 0 ? quals[r[3]] : null, dur:r[4] >= 0 ? r[4] : null, line:r[5] >= 0 ? lines[r[5]] : null, ph:r[6] || '', own:r[7] || null}));
   calls.sort((a, b) => a.t - b.t);
   const first = calls.length ? kDate(calls[0].t) : kDate(now);
   const inst = monInstances(first, addDays(kDate(now), 1));
@@ -8904,7 +8933,8 @@ function monPrepare(){
     d.fuMin = o ? (o.t - d.crT) / 60000 : null;
   });
   const days = []; for (let ds = first; ds <= kDate(now); ds = addDays(ds, 1)) days.push(ds);
-  return {now, calls, deals, norms, inst, byDay, days, lines:[...new Set(calls.map(c => c.line).filter(Boolean))].sort(), today:kDate(now)};
+  const owners = D.owners || {};
+  return {now, calls, deals, norms, inst, byDay, days, owners, lines:[...new Set(calls.map(c => c.line).filter(Boolean))].sort(), today:kDate(now)};
 }
 
 /* filters */
@@ -8913,11 +8943,36 @@ function monRange(){
   if (MON.period === 'yesterday') return [addDays(t, -1), addDays(t, -1)];
   if (MON.period === '7d') return [addDays(t, -6), t];
   if (MON.period === '28d') return [addDays(t, -27), t];
+  if (MON.period === 'all') return [MON.prep.days[0] || t, t];
+  if (MON.period === 'custom' && MON.from && MON.to) return MON.from <= MON.to ? [MON.from, MON.to] : [MON.to, MON.from];
   return [t, t];
 }
+// Grouping for charts and the matrix: days, ISO weeks (2026-W48) or months. «Авто»: days up to a month, then weeks.
+function isoWeek(ds){
+  const d = new Date(ds + 'T00:00:00Z'); const dn = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - dn + 3);
+  const y = d.getUTCFullYear(); const f = new Date(Date.UTC(y, 0, 4));
+  const w = 1 + Math.round(((d - f) / 864e5 - 3 + (f.getUTCDay() + 6) % 7) / 7);
+  return y + '-W' + String(w).padStart(2, '0');
+}
+const MON_MON = ['січ','лют','бер','кві','тра','чер','лип','сер','вер','жов','лис','гру'];
+function monGran(){ const [a, b] = monRange(); return MON.gran !== 'auto' ? MON.gran : (Date.parse(b) - Date.parse(a)) / 864e5 > 31 ? 'week' : 'day'; }
+const bucketOf = (ds, g) => g === 'week' ? isoWeek(ds) : g === 'month' ? ds.slice(0, 7) : ds;
+const bucketLabel = (k, g) => g === 'week' ? k : g === 'month' ? MON_MON[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4) : dsUa(k);
+function monBuckets(){
+  const [a, b] = monRange(); const g = monGran(); const out = [];
+  for (let ds = a; ds <= b; ds = addDays(ds, 1)){ const k = bucketOf(ds, g); if (out[out.length - 1] !== k) out.push(k); }
+  return {g, keys:out};
+}
+// The work day a call counts to: its calendar day in Kyiv, or the day its shift started when a shift is chosen.
+function workDay(c, shift = MON.shift){
+  if (shift === 'all' || shift === 'off') return c.day;
+  const i = c.inst.find(x => x.sid === shift); return i ? i.ds : c.day;
+}
+const opName = id => { const o = MON.prep?.owners?.[id]; return o ? o.n : 'Оператор ' + id; };
 // A call belongs to a day by its shift: a night shift that started on Monday counts to Monday.
-function inSel(c, from, to, shift = MON.shift, line = MON.line){
+function inSel(c, from, to, shift = MON.shift, line = MON.line, op = MON.op){
   if (line !== 'all' && c.line !== line) return false;
+  if (op !== 'all' && c.own !== op) return false;
   if (shift === 'all') return c.day >= from && c.day <= to;
   if (shift === 'off') return !c.inst.length && c.day >= from && c.day <= to;
   return c.inst.some(i => i.sid === shift && i.ds >= from && i.ds <= to);
@@ -8934,6 +8989,9 @@ function monStats(list){
     inb:inb.length, uniq:new Set(inb.map(c => c.ph).filter(Boolean)).size, ans:ans.length, miss:miss.length, route:route.length,
     missRate:pct(miss.length, ans.length + miss.length), cb, cbRate:pct(cb.ok, cbBase), out:out.length, outUniq:new Set(out.map(c => c.ph).filter(Boolean)).size,
     med:median(ans.map(c => c.dur).filter(x => x != null && x > 0)), noq:list.filter(c => c.noq).length,
+    outConn:out.filter(c => c.st === 0 && c.q !== 'No Answer').length,
+    talk:list.filter(c => c.st === 0 && !c.int && c.dur > 0).reduce((a, c) => a + c.dur, 0),
+    deal:list.filter(c => c.q === 'Deal').length,
   };
 }
 function fuStats(deals){
@@ -8946,7 +9004,7 @@ function fuStats(deals){
 function monHealth(){
   const P = MON.prep; const [from, to] = monRange(); const nd = P.days.filter(d => d >= from && d <= to).length || 1;
   const cur = monStats(P.calls.filter(c => inSel(c, from, to)));
-  const fu = fuStats(P.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to; }));
+  const fu = fuStats(P.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to && (MON.op === 'all' || d.oid === MON.op); }));
   const hist = P.days.filter(d => d < P.today).slice(-56).map(ds => {
     const s = monStats(P.calls.filter(c => inSel(c, ds, ds)));
     const f = fuStats(P.deals.filter(d => kDate(d.crT) === ds));
@@ -8988,12 +9046,19 @@ function monHtml(){
   if (D.demo) h += `<div class="mon-info">Локальна перевірка: вигадані дані замість HubSpot.</div>`;
   if (D.error) h += `<div class="mon-err">${esc(D.error)}</div>`;
   if (D.partial) h += `<div class="mon-info">Дотягую історію з HubSpot за 8 тижнів. Цифри доповнюються, сторінка оновиться сама.</div>`;
-  h += `<div class="mon-bar"><div class="svcchips">${[['today','Сьогодні'],['yesterday','Вчора'],['7d','7 днів'],['28d','28 днів']].map(([k, l]) => `<button data-mon-period="${k}" class="${MON.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <select class="fld" data-mon-shift aria-label="Зміна"><option value="all">Усі зміни</option>${shifts.map(s => `<option value="${esc(s.id)}" ${MON.shift === s.id ? 'selected' : ''}>${esc(s.name)} ${s.start}–${s.end}</option>`).join('')}<option value="off" ${MON.shift === 'off' ? 'selected' : ''}>Поза змінами</option></select>
+  const [rf, rt] = monRange(); const g = monGran();
+  const ops = monOps();
+  h += `<div class="mon-ctl"><div class="mon-bar"><span class="lbl">Період</span><div class="svcchips">${[['today','Сьогодні'],['yesterday','Вчора'],['7d','7 днів'],['28d','28 днів'],['all','13 тижнів'],['custom','Свій']].map(([k, l]) => `<button data-mon-period="${k}" class="${MON.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${MON.period === 'custom' ? `<input class="fld" type="date" data-mon-from value="${rf}" min="${P.days[0]}" max="${P.today}" aria-label="Від"><span class="muted">–</span><input class="fld" type="date" data-mon-to value="${rt}" min="${P.days[0]}" max="${P.today}" aria-label="До">` : `<span class="small muted">${rf === rt ? dsUa(rf) : dsUa(rf) + '–' + dsUa(rt)}</span>`}</div>
+    <div class="mon-bar"><span class="lbl">Групувати</span><div class="svcchips">${[['auto','Авто'],['day','Дні'],['week','Тижні ISO'],['month','Місяці']].map(([k, l]) => `<button data-mon-gran="${k}" class="${MON.gran === k ? 'on' : ''}">${l}${MON.gran === 'auto' && k === 'auto' ? ': ' + (g === 'week' ? 'тижні' : 'дні') : ''}</button>`).join('')}</div></div>
+    <div class="mon-bar"><span class="lbl">Фільтри</span><select class="fld" data-mon-shift aria-label="Зміна"><option value="all">Усі зміни</option>${shifts.map(s => `<option value="${esc(s.id)}" ${MON.shift === s.id ? 'selected' : ''}>${esc(s.name)} ${s.start}–${s.end}</option>`).join('')}<option value="off" ${MON.shift === 'off' ? 'selected' : ''}>Поза змінами</option></select>
+    <select class="fld" data-mon-op aria-label="Оператор"><option value="all">Усі оператори</option>${ops.map(id => `<option value="${esc(id)}" ${MON.op === id ? 'selected' : ''}>${esc(opName(id))}${P.owners[id]?.off ? ' (неактивний)' : ''}</option>`).join('')}</select>
     <select class="fld" data-mon-line aria-label="Лінія"><option value="all">Усі лінії</option>${P.lines.map(l => `<option ${MON.line === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-    <span class="mon-meta">${syncT ? `Оновлено ${hmOf(TZK, syncT)} Київ · ${hmOf(TZC, syncT)} Чикаго` : 'Ще не оновлювалось'}<button class="kb sm" data-mon-refresh ${MON.loading ? 'disabled' : ''}>${MON.loading ? 'Оновлюю…' : 'Оновити'}</button></span></div>`;
+    ${MON.shift !== 'all' || MON.op !== 'all' || MON.line !== 'all' ? '<button class="kb sm" data-mon-clear>Скинути фільтри</button>' : ''}
+    <span class="mon-meta">${syncT ? `Оновлено ${hmOf(TZK, syncT)} Київ · ${hmOf(TZC, syncT)} Чикаго` : 'Ще не оновлювалось'}<button class="kb sm" data-mon-refresh ${MON.loading ? 'disabled' : ''}>${MON.loading ? 'Оновлюю…' : 'Оновити'}</button></span></div></div>
+    ${MON.op !== 'all' ? `<div class="mon-info">Вибрано оператора ${esc(opName(MON.op))}: пропущені дзвінки нікому не належать, тому цифри пропущених і передзвону тут не рахуються.</div>` : ''}`;
   h += `<div class="mon-h">${monHealth().map(x => `<div class="hc ${x.s}"><div class="t"><i class="s"></i>${esc(x.t)}</div><div class="v">${esc(x.v)}</div><div class="d">${esc(x.d)}</div>${x.note ? `<div class="d">${esc(x.note)}</div>` : ''}</div>`).join('')}</div>`;
-  h += monTimeline() + monShiftTable() + monFamilies() + monTrends() + monOrders() + monShiftEditor();
+  h += monDynamics() + monOperators() + monMatrix() + monMissed() + monShiftTable() + monFamilies() + monOrders() + monShiftEditor();
   return h;
 }
 
@@ -9024,13 +9089,13 @@ function monTimeline(){
   const route = calls.filter(c => c.kind === 'route').length;
   const s = monStats(calls.filter(c => c.day === ds));
   const leg = ['ok', 'late', 'none', 'self', 'wait'].map(k => `<span><i style="background:var(--${k === 'ok' ? 'ok' : k === 'late' ? 'warn' : k === 'none' ? 'crit' : k === 'wait' ? 'accent' : 'idle'})"></i>${CB_NAME[k]}</span>`).join('');
-  return `<section class="mon-sec"><h2>Таймлайн пропущених</h2>
+  return `<h3 class="mon-h3">Таймлайн дня</h3>
     <p class="sub">Кожна точка — пропущений вхідний, колір — чи передзвонили. Стовпчики — прийняті вхідні за годину, смуги — зміни. Вгорі час Києва, внизу Чикаго.</p>
     <div class="mon-bar"><button class="kb sm" data-mon-day="-1" aria-label="Попередній день">←</button><b>${dsUa(ds)} · ${DOW_UA[dowOf(ds) - 1]}</b><button class="kb sm" data-mon-day="1" ${ds >= P.today ? 'disabled' : ''} aria-label="Наступний день">→</button>${ds !== P.today ? '<button class="kb sm" data-mon-day="0">Сьогодні</button>' : ''}
     <span class="mon-meta">Пропущених ${s.miss} · передзвон до 10 хв ${pctS(s.cbRate)} · маршрутизація ${route}</span></div>
     <div class="mon-tl"><svg viewBox="0 0 ${W} ${top + H + 24}" role="img" aria-label="Пропущені дзвінки за ${dsUa(ds)}">${svg}</svg>
     <div class="mon-leg">${leg}<span><i style="background:none;border:1.5px solid var(--muted)"></i>Повторний з того самого номера</span></div></div>
-    <p class="small muted">Маршрутизація — запис «Missed call», після якого той самий номер прийняли протягом 2 хвилин (черга, IVR, дзвінок кільком операторам). Це не пропущений, тому в цифри не йде.</p></section>`;
+    <p class="small muted">Маршрутизація — запис «Missed call», після якого той самий номер прийняли протягом 2 хвилин (черга, IVR, дзвінок кільком операторам). Це не пропущений, тому в цифри не йде.</p>`;
 }
 
 function monShiftTable(){
@@ -9064,53 +9129,140 @@ function monFamilies(){
     <tbody>${body}<tr class="tot"><td>Усього</td><td class="num">${all.n}</td><td class="num">${all.u}</td><td class="num">100%</td><td class="num">${all.o}</td></tr></tbody></table></div></section>`;
 }
 
-function monTrends(){
-  const P = MON.prep;
-  // Weeks Monday to Sunday (Kyiv), the last 8; the current week is unfinished.
-  const monday = ds => addDays(ds, 1 - dowOf(ds));
-  const weeks = []; for (let w = monday(P.today), i = 0; i < 8; i++, w = addDays(w, -7)) weeks.unshift(w);
-  const data = weeks.map(w => {
-    const e = addDays(w, 6);
-    const s = monStats(P.calls.filter(c => inSel(c, w, e)));
-    const f = fuStats(P.deals.filter(d => { const ds = kDate(d.crT); return ds >= w && ds <= e; }));
-    return {w, inb:s.inb, uniq:s.uniq, miss:s.missRate, cb:s.cbRate, fu:f.rate, noq:s.noq};
+function monOps(){
+  const P = MON.prep; const [a, b] = monRange(); const ids = new Set();
+  P.calls.forEach(c => { if (c.own && c.day >= a && c.day <= b) ids.add(c.own); });
+  P.deals.forEach(d => { const ds = kDate(d.crT); if (d.oid && ds >= a && ds <= b) ids.add(d.oid); });
+  if (MON.op !== 'all') ids.add(MON.op);
+  return [...ids].sort((x, y) => opName(x).localeCompare(opName(y), 'uk'));
+}
+// Orders an operator created: deals they own, by creation day (Insta and client orders have no owner).
+const dealsIn = (from, to, op = MON.op) => MON.prep.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to && (op === 'all' || d.oid === op); });
+
+// Bar chart: one or two stacks per bucket. stacks: [{name, parts:[{label, cls, vals}]}]
+function monBars(keys, g, stacks, unit = ''){
+  const W = 1000, H = 220, L = 40, T = 12, B = 28; const n = keys.length || 1;
+  const tot = i => stacks.map(s => s.parts.reduce((a, p) => a + (p.vals[i] || 0), 0));
+  const mx = Math.max(1, ...keys.flatMap((_, i) => tot(i)));
+  const step = Math.pow(10, Math.floor(Math.log10(mx))); const top = Math.ceil(mx / step) * step || 1;
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const slot = (W - L) / n; const bw = Math.max(3, Math.min(28, slot * .7 / stacks.length));
+  let svg = '';
+  for (let k = 0; k <= 4; k++){ const v = top * k / 4; svg += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`; }
+  const every = Math.ceil(n / 14);
+  keys.forEach((k, i) => {
+    const cx = L + slot * i + slot / 2;
+    stacks.forEach((s, j) => {
+      let acc = 0; const x = cx - (bw * stacks.length) / 2 + j * bw;
+      s.parts.forEach(p => { const v = p.vals[i] || 0; if (!v) return; svg += `<rect class="${p.cls}" x="${x + .5}" y="${y(acc + v)}" width="${bw - 1}" height="${y(acc) - y(acc + v)}"><title>${bucketLabel(k, g)} · ${p.label}: ${v}${unit}</title></rect>`; acc += v; });
+    });
+    if (i % every === 0) svg += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${bucketLabel(k, g)}</text>`;
   });
-  const cards = [['inb', 'Вхідні дзвінки', null, ''], ['uniq', 'Унікальні номери', null, ''], ['miss', '% пропущених', true, '%'], ['cb', 'Передзвон до 10 хв', false, '%'], ['fu', 'Фоловап за годину', false, '%'], ['noq', 'Без кваліфікації', true, '']];
-  const spark = (vals) => {
-    const v = vals.map(x => x == null ? null : +x); const ok = v.filter(x => x != null); if (ok.length < 2) return '<svg viewBox="0 0 200 56"></svg>';
-    const lo = Math.min(...ok), hi = Math.max(...ok); const r = hi - lo || 1;
-    const pts = v.map((x, i) => x == null ? null : [8 + i * (184 / (v.length - 1)), 48 - (x - lo) / r * 40]);
-    const d = pts.filter(Boolean).map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-    return `<svg viewBox="0 0 200 56" aria-hidden="true"><line class="bs" x1="8" x2="192" y1="52" y2="52"/><path class="ln" d="${d}"/>${pts.map((p, i) => p ? `<circle class="pt" cx="${p[0]}" cy="${p[1]}" r="${i === pts.length - 1 ? 3.5 : 2}"><title>${dsUa(weeks[i])}: ${v[i]}</title></circle>` : '').join('')}</svg>`;
-  };
-  return `<section class="mon-sec"><h2>Тренди за 8 тижнів</h2><p class="sub">Тижні з понеділка по неділю за Києвом. Останній тиждень ще триває. Фільтри зміни і лінії діють і тут.</p>
-    <div class="mon-tr">${cards.map(([k, l, lowerBetter, u]) => {
-      const vals = data.map(x => x[k]); const last = vals[7], prev = vals[6];
-      const dl = last != null && prev != null ? last - prev : null;
-      const good = dl == null || dl === 0 || lowerBetter == null ? '' : (dl < 0) === lowerBetter ? 'up' : 'dn';
-      return `<div class="card"><span class="small muted">${l}</span><b>${last == null ? '—' : last + u}</b>${spark(vals)}<span class="small muted">${dl == null ? '&nbsp;' : `<span class="dl ${good}">${dl > 0 ? '+' : ''}${dl}${u === '%' ? ' п.п.' : ''}</span> до минулого тижня`}</span></div>`;
-    }).join('')}</div></section>`;
+  const leg = stacks.flatMap(s => s.parts).map(p => `<span><i class="${p.cls}"></i>${p.label}</span>`).join('');
+  return `<div class="mon-chart"><svg viewBox="0 0 ${W} ${H}" role="img">${svg}</svg><div class="mon-leg">${leg}</div></div>`;
+}
+function monDynamics(){
+  const P = MON.prep; const {g, keys} = monBuckets(); const [a, b] = monRange();
+  const idx = new Map(keys.map((k, i) => [k, i])); const z = () => keys.map(() => 0);
+  const ans = z(), miss = z(), outC = z(), outN = z(), dCs = z(), dCl = z(), dIn = z();
+  P.calls.forEach(c => {
+    if (!inSel(c, a, b) || c.int) return; const i = idx.get(bucketOf(workDay(c), g)); if (i == null) return;
+    if (c.dir === 1 && c.st === 0) ans[i]++;
+    else if (c.dir === 1 && c.kind === 'miss' && !c.rep) miss[i]++;
+    else if (c.dir === 0) { if (c.st === 0 && c.q !== 'No Answer') outC[i]++; else outN[i]++; }
+  });
+  dealsIn(a, b).forEach(d => { const i = idx.get(bucketOf(kDate(d.crT), g)); if (i == null) return; (d.grp === 'cs' ? dCs : d.grp === 'insta' ? dIn : dCl)[i]++; });
+  const sum = v => v.reduce((x, y) => x + y, 0);
+  return `<section class="mon-sec"><h2>Динаміка</h2><p class="sub">${g === 'week' ? 'По ISO-тижнях (понеділок–неділя за Києвом).' : g === 'month' ? 'По місяцях.' : 'По днях.'} Перший і останній стовпчик можуть бути неповними. Наведіть на стовпчик, щоб побачити число.</p>
+    <div class="mon-two"><div><h3 class="mon-h3">Дзвінки <span class="muted small">вхідних ${sum(ans) + sum(miss)} · вихідних ${sum(outC) + sum(outN)}</span></h3>${monBars(keys, g, [{parts:[{label:'Прийняті вхідні', cls:'s-ans', vals:ans}, {label:'Пропущені', cls:'s-miss', vals:miss}]}, {parts:[{label:'Вихідні з розмовою', cls:'s-out', vals:outC}, {label:'Вихідні без відповіді', cls:'s-outn', vals:outN}]}])}</div>
+    <div><h3 class="mon-h3">Створені ордери <span class="muted small">усього ${sum(dCs) + sum(dCl) + sum(dIn)}</span></h3>${monBars(keys, g, [{parts:[{label:'Створені КС', cls:'s-cs', vals:dCs}, {label:'Клієнт без власника', cls:'s-client', vals:dCl}, {label:'Insta (FR)', cls:'s-insta', vals:dIn}]}])}</div></div></section>`;
+}
+const OP_COLS = [
+  ['ans', 'Прийнято вхідних', s => s.ans], ['out', 'Набрано вихідних', s => s.out], ['outConn', 'З них з розмовою', s => s.outConn],
+  ['uniq2', 'Унікальних номерів', s => s.uniqAll], ['talk', 'Час розмов', s => s.talk, v => monHours(v)], ['med', 'Медіана вхідної', s => s.med, v => monDur(v != null ? Math.round(v) : null)],
+  ['deals', 'Ордерів створено', s => s.deals], ['deal', 'Дзвінків Deal', s => s.deal], ['noq', 'Без кваліфікації', s => s.noq],
+];
+const monHours = s => !s ? '—' : s < 3600 ? Math.round(s / 60) + ' хв' : Math.floor(s / 3600) + ' год ' + String(Math.round(s % 3600 / 60)).padStart(2, '0') + ' хв';
+function opStats(id, a, b){
+  const list = MON.prep.calls.filter(c => inSel(c, a, b, MON.shift, MON.line, id));
+  const s = monStats(list);
+  s.uniqAll = new Set(list.filter(c => c.st === 0).map(c => c.ph).filter(Boolean)).size;
+  s.deals = dealsIn(a, b, id).length;
+  return s;
+}
+function monOperators(){
+  const [a, b] = monRange(); const ops = monOps().filter(id => MON.op === 'all' || id === MON.op);
+  const rows = ops.map(id => ({id, s:opStats(id, a, b)}));
+  const col = OP_COLS.find(c => c[0] === MON.opSort) || OP_COLS[0];
+  rows.sort((x, y) => (col[2](y.s) ?? -1) - (col[2](x.s) ?? -1));
+  const tot = {}; OP_COLS.forEach(([k, , f]) => { tot[k] = rows.reduce((acc, r) => acc + (f(r.s) || 0), 0); });
+  const fmt = (c, v) => c[3] ? c[3](v) : v ?? '—';
+  return `<section class="mon-sec"><h2>Оператори</h2><p class="sub">Хто прийняв вхідний або набрав вихідний — власник дзвінка в HubSpot. Ордери — угоди, де оператор власник, за датою створення. Клік по заголовку — сортування. Бачать лише Керівник, Адміністратор і Власник.</p>
+    ${rows.length ? `<div class="tbl"><table><thead><tr><th>Оператор</th>${OP_COLS.map(c => `<th class="num sortable ${MON.opSort === c[0] ? 'on' : ''}" data-mon-sort="${c[0]}">${c[1]}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => `<tr><td><button class="lnk" data-mon-opset="${esc(r.id)}">${esc(opName(r.id))}</button>${MON.prep.owners[r.id]?.off ? ' <span class="chip">неактивний</span>' : ''}</td>${OP_COLS.map(c => `<td class="num">${fmt(c, c[2](r.s))}</td>`).join('')}</tr>`).join('')}
+    ${rows.length > 1 ? `<tr class="tot"><td>Усього</td>${OP_COLS.map(c => `<td class="num">${c[0] === 'med' ? '' : fmt(c, tot[c[0]])}</td>`).join('')}</tr>` : ''}</tbody></table></div>` : '<div class="empty">За цей період дзвінків з оператором немає.</div>'}</section>`;
+}
+const MX_METRIC = {ans:['Прийняті вхідні', s => s.ans], out:['Набрані вихідні', s => s.out], deals:['Створені ордери', s => s.deals], talk:['Хвилини розмов', s => Math.round(s.talk / 60)], noq:['Без кваліфікації', s => s.noq], deal:['Дзвінки Deal', s => s.deal]};
+function monMatrix(){
+  const P = MON.prep; const {g, keys} = monBuckets(); const [a, b] = monRange();
+  const ops = monOps().filter(id => MON.op === 'all' || id === MON.op);
+  const m = MX_METRIC[MON.mx] || MX_METRIC.ans;
+  // one pass: per operator × bucket
+  const cell = {}; const key = (o, k) => o + '|' + k;
+  const add = (o, k, f, v = 1) => { const c = cell[key(o, k)] || (cell[key(o, k)] = {ans:0, out:0, deals:0, talk:0, noq:0, deal:0}); c[f] += v; };
+  P.calls.forEach(c => {
+    if (!c.own || !inSel(c, a, b) || c.int) return; const k = bucketOf(workDay(c), g);
+    if (c.dir === 1 && c.st === 0) add(c.own, k, 'ans'); if (c.dir === 0) add(c.own, k, 'out');
+    if (c.st === 0 && c.dur > 0) add(c.own, k, 'talk', c.dur); if (c.noq) add(c.own, k, 'noq'); if (c.q === 'Deal') add(c.own, k, 'deal');
+  });
+  dealsIn(a, b).forEach(d => { if (d.oid) add(d.oid, bucketOf(kDate(d.crT), g), 'deals'); });
+  const val = (o, k) => { const c = cell[key(o, k)]; return c ? m[1](c) : 0; };
+  const mx = Math.max(1, ...ops.flatMap(o => keys.map(k => val(o, k))));
+  const shade = v => v ? `background:color-mix(in srgb,var(--accent) ${Math.round(8 + v / mx * 52)}%,transparent)` : '';
+  const colTot = keys.map(k => ops.reduce((s, o) => s + val(o, k), 0));
+  return `<section class="mon-sec"><h2>Матриця: оператори × ${g === 'week' ? 'ISO-тижні' : g === 'month' ? 'місяці' : 'дні'}</h2>
+    <div class="mon-bar"><span class="lbl">Показник</span><div class="svcchips">${Object.entries(MX_METRIC).map(([k, [l]]) => `<button data-mon-mx="${k}" class="${MON.mx === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    ${ops.length ? `<div class="tbl mon-mx"><table><thead><tr><th>Оператор</th>${keys.map(k => `<th class="num">${bucketLabel(k, g)}</th>`).join('')}<th class="num">Усього</th></tr></thead><tbody>
+    ${ops.map(o => { const vals = keys.map(k => val(o, k)); return `<tr><td>${esc(opName(o))}</td>${vals.map(v => `<td class="num" style="${shade(v)}">${v || '<span class="muted">·</span>'}</td>`).join('')}<td class="num"><b>${vals.reduce((x, y) => x + y, 0)}</b></td></tr>`; }).join('')}
+    <tr class="tot"><td>Усього</td>${colTot.map(v => `<td class="num">${v}</td>`).join('')}<td class="num">${colTot.reduce((x, y) => x + y, 0)}</td></tr></tbody></table></div>` : '<div class="empty">За цей період даних по операторах немає.</div>'}</section>`;
+}
+// Missed calls: weekday × hour heatmap (Kyiv) over the period, then the day timeline.
+function monMissed(){
+  const P = MON.prep; const [a, b] = monRange();
+  const miss = Array.from({length:7}, () => Array(24).fill(0)); const inb = Array.from({length:7}, () => Array(24).fill(0));
+  P.calls.forEach(c => {
+    if (c.dir !== 1 || c.int || c.kind === 'route' || c.rep || !inSel(c, a, b, MON.shift, MON.line, 'all')) return;
+    const l = tzLoc(TZK, c.t); const dw = (l.getUTCDay() + 6) % 7; const h = l.getUTCHours();
+    inb[dw][h]++; if (c.kind === 'miss') miss[dw][h]++;
+  });
+  const mx = Math.max(1, ...miss.flat());
+  const chiH = h => hmOf(TZC, kyivMs(P.today, String(h).padStart(2, '0') + ':00')).slice(0, 2);
+  let grid = `<div class="hm"><span></span>${Array.from({length:24}, (_, h) => `<span class="hh">${String(h).padStart(2, '0')}</span>`).join('')}`;
+  miss.forEach((row, d) => { grid += `<span class="hd">${DOW_UA[d]}</span>` + row.map((v, h) => `<span class="hc2" style="${v ? `background:color-mix(in srgb,var(--crit) ${Math.round(10 + v / mx * 70)}%,transparent)` : ''}" title="${DOW_UA[d]} ${String(h).padStart(2, '0')}:00 Київ (${chiH(h)}:00 Чикаго): пропущено ${v} з ${inb[d][h]} вхідних">${v || ''}</span>`).join(''); });
+  grid += `<span></span>${Array.from({length:24}, (_, h) => `<span class="hh muted">${chiH(h)}</span>`).join('')}</div>`;
+  return `<section class="mon-sec"><h2>Пропущені</h2><p class="sub">Де за період губляться дзвінки: день тижня × година. Верхній ряд годин — Київ, нижній — Чикаго. Наведіть на клітинку, щоб побачити пропущені з усіх вхідних.</p>
+    <div class="mon-hm">${grid}</div>${monTimeline()}</section>`;
 }
 
 function monOrders(){
   const P = MON.prep; const D = MON.data; const ST = D.stages || {};
-  const open = P.deals.filter(d => d.open).sort((a, b) => b.inStage - a.inStage);
+  const open = P.deals.filter(d => d.open && (MON.op === 'all' || d.oid === MON.op)).sort((a, b) => b.inStage - a.inStage);
   const G = [['insta', 'Insta (FR)', 'Ордери, які клієнт створив сам через Insta. Фоловап за КС.'], ['client', 'Клієнт без власника', 'Створені клієнтом без власника в HubSpot. Фоловап за КС.'], ['cs', 'Створені КС', 'Мають власника. Фоловап не рахується.']];
   const link = d => `https://app.hubspot.com/contacts/${D.portal}/record/0-3/${d.id}`;
   const fuChip = d => !d.fu ? '<span class="muted">—</span>' : `<span class="chip ${d.fu === 'ok' || d.fu === 'arrived' ? 'ok' : d.fu === 'late' || d.fu === 'wait' ? 'warn' : d.fu === 'none' ? 'crit' : ''}">${FU_NAME[d.fu]}</span>`;
   let body = '';
   G.forEach(([g, name, sub]) => {
     const list = open.filter(d => d.grp === g); if (!list.length) return;
-    body += `<tr class="grp"><td colspan="6">${esc(name)} · ${list.length}<span class="muted" style="font-weight:400"> · ${esc(sub)}</span></td></tr>`;
+    body += `<tr class="grp"><td colspan="7">${esc(name)} · ${list.length}<span class="muted" style="font-weight:400"> · ${esc(sub)}</span></td></tr>`;
     body += list.map(d => `<tr class="${d.over ? 'over' : ''}"><td><a href="${link(d)}" target="_blank" rel="noopener">${esc(d.num || d.id)}</a></td><td>${esc(d.co)}</td><td>${esc(ST[d.st] || d.st)}</td>
-      <td class="num">${d.over ? `<span class="chip crit">${fmtAge(d.inStage)}</span>` : fmtAge(d.inStage)}</td><td class="num">${fmtAge(d.age)}</td><td>${g === 'cs' ? '<span class="muted">—</span>' : fuChip(d)}</td></tr>`).join('');
+      <td class="num">${d.over ? `<span class="chip crit">${fmtAge(d.inStage)}</span>` : fmtAge(d.inStage)}</td><td class="num">${fmtAge(d.age)}</td><td class="small">${d.oid ? esc(opName(d.oid)) : '<span class="muted">—</span>'}</td><td>${g === 'cs' ? '<span class="muted">—</span>' : fuChip(d)}</td></tr>`).join('');
   });
   const norms = (D.open || []).map(s => `${ST[s]}: ${P.norms[s]?.p75 != null ? fmtAge(P.norms[s].p75) : 'мало даних'}`).join(' · ');
   const over = open.filter(d => d.over).length;
   return `<section class="mon-sec"><h2>Ордери до Arrived To Hub</h2>
     <p class="sub">Відкриті ордери в стадіях New Order, Insta і Accepted. Норма стадії — час, за який з неї виходять 75% ордерів за 8 тижнів: ${esc(norms)}. Фоловап — вихідний дзвінок на контакт ордера протягом години від створення.</p>
     <div class="row" style="margin-bottom:8px"><span class="chip">${open.length} відкритих</span><span class="chip ${over ? 'crit' : 'ok'}">${over} понад норму</span>${G.map(([g, n]) => `<span class="chip">${esc(n)}: ${open.filter(d => d.grp === g).length}</span>`).join('')}</div>
-    ${open.length ? `<div class="tbl"><table><thead><tr><th>Ордер</th><th>Компанія</th><th>Стадія</th><th class="num">У стадії</th><th class="num">Від створення</th><th>Фоловап</th></tr></thead><tbody>${body}</tbody></table></div>` : '<div class="empty">Усі ордери вже дійшли до Arrived To Hub.</div>'}</section>`;
+    ${open.length ? `<div class="tbl"><table><thead><tr><th>Ордер</th><th>Компанія</th><th>Стадія</th><th class="num">У стадії</th><th class="num">Від створення</th><th>Власник</th><th>Фоловап</th></tr></thead><tbody>${body}</tbody></table></div>` : '<div class="empty">Усі ордери вже дійшли до Arrived To Hub.</div>'}</section>`;
 }
 
 function monShiftEditor(){
@@ -9152,9 +9304,14 @@ function monPaint(){
   window.scrollTo(0, y);
 }
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-mon-period],[data-mon-day],[data-mon-refresh],[data-mon-reload],[data-sh-day],[data-sh-del],[data-sh-add],[data-sh-save],[data-sh-reset]');
+  const t = e.target.closest('[data-mon-period],[data-mon-gran],[data-mon-mx],[data-mon-sort],[data-mon-opset],[data-mon-clear],[data-mon-day],[data-mon-refresh],[data-mon-reload],[data-sh-day],[data-sh-del],[data-sh-add],[data-sh-save],[data-sh-reset]');
   if (!t || !document.getElementById('mon')) return;
-  if (t.dataset.monPeriod) { MON.period = t.dataset.monPeriod; return monPaint(); }
+  if (t.dataset.monPeriod) { MON.period = t.dataset.monPeriod; if (MON.period === 'custom' && !MON.from) { MON.from = addDays(MON.prep.today, -13); MON.to = MON.prep.today; } return monPaint(); }
+  if (t.dataset.monGran) { MON.gran = t.dataset.monGran; return monPaint(); }
+  if (t.dataset.monMx) { MON.mx = t.dataset.monMx; return monPaint(); }
+  if (t.dataset.monSort) { MON.opSort = t.dataset.monSort; return monPaint(); }
+  if (t.dataset.monOpset) { MON.op = t.dataset.monOpset; return monPaint(); }
+  if (t.hasAttribute('data-mon-clear')) { MON.shift = 'all'; MON.op = 'all'; MON.line = 'all'; return monPaint(); }
   if (t.dataset.monDay != null) { const n = +t.dataset.monDay; MON.day = n === 0 ? MON.prep.today : addDays(MON.day, n); if (MON.day > MON.prep.today) MON.day = MON.prep.today; return monPaint(); }
   if (t.hasAttribute('data-mon-refresh')) return monLoad('?refresh=1');
   if (t.hasAttribute('data-mon-reload')) return monLoad();
@@ -9169,6 +9326,9 @@ document.addEventListener('change', e => {
   const t = e.target; if (!document.getElementById('mon')) return;
   if (t.matches('[data-mon-shift]')) { MON.shift = t.value; monPaint(); }
   else if (t.matches('[data-mon-line]')) { MON.line = t.value; monPaint(); }
+  else if (t.matches('[data-mon-op]')) { MON.op = t.value; monPaint(); }
+  else if (t.matches('[data-mon-from]')) { if (t.value) MON.from = t.value; monPaint(); }
+  else if (t.matches('[data-mon-to]')) { if (t.value) MON.to = t.value; monPaint(); }
   else if (t.matches('[data-sh-f]')) { MON.edit[+t.dataset.sh][t.dataset.shF] = t.value.trim(); MON.msg = ''; monPaint(); }
 });
 async function monSaveShifts(){

@@ -38,7 +38,7 @@ function cleanShifts(list) {
 function pack(calls) {
   const qi = new Map(); const li = new Map();
   const idx = (m, v) => (v == null ? -1 : m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
-  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '']);
+  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '']);
   return { quals: [...qi.keys()], lines: [...li.keys()], rows };
 }
 
@@ -74,9 +74,9 @@ export default async function handler(req, res) {
     const age = syncedAt ? Date.now() - Date.parse(syncedAt) : Infinity;
     let status = null;
     if (age > STALE_MS || (q.get('refresh') === '1' && age > 2 * 60 * 1000) || q.get('more') === '1') status = await sync();
-    const [calls, deals, synced, lastErr] = await Promise.all([readCalls(), kv.get('deals'), kv.get('synced_at'), kv.get('last_error')]);
+    const [calls, deals, synced, lastErr, owners] = await Promise.all([readCalls(), kv.get('deals'), kv.get('synced_at'), kv.get('last_error'), kv.get('owners')]);
     return json(res, 200, {
-      ...base, syncedAt: synced, calls: pack(calls), deals: deals || [],
+      ...base, syncedAt: synced, calls: pack(calls), deals: deals || [], owners: owners || {},
       partial: !!status?.partial || !synced, busy: !!status?.busy,
       error: status && !status.ok ? status.error : null, lastError: lastErr || null,
     });

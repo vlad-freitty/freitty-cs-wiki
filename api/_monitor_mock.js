@@ -10,9 +10,10 @@ export function mockSnapshot() {
   const Q = ['Deal', 'Shopping Around', 'Scout', 'Follow Up / Update', 'External Driver', 'Channel Transfer', 'Not Our Location', 'Service is Not Supported', 'Wrong Number', 'Robocalls / Silent', 'Partnership - Carrier', 'Looking For Job', 'Vendor / Seller', 'Qualified Interrupted', null];
   const QW = [16, 18, 6, 22, 7, 4, 5, 3, 4, 4, 2, 2, 1, 2, 4];
   const now = Date.now();
-  const start = now - 56 * 864e5;
+  const start = now - 92 * 864e5;
   const calls = []; let id = 1;
-  const add = (t, dir, st, q, dur, line, ph) => { if (t <= now) calls.push({ id: String(id++), ts: new Date(t).toISOString(), dir, st, q, dur, line, ph }); };
+  const opAt = (t) => { const h = new Date(t).getUTCHours(); const pool = h >= 4 && h < 12 ? ['105', '106'] : h < 20 ? ['101', '102', '103'] : ['103', '104']; return pool[Math.floor(rnd() * pool.length)]; };
+  const add = (t, dir, st, q, dur, line, ph) => { if (t <= now) calls.push({ id: String(id++), ts: new Date(t).toISOString(), dir, st, q, dur, line, ph, own: st === 0 || dir === 0 ? opAt(t) : null }); };
   // Hourly inbound intensity by UTC hour: Chicago business day (14–24 UTC) is busiest.
   const HOURLY = [3, 2, 1.5, 1, .6, .4, .3, .3, .4, .6, .9, 1.2, 2, 3.5, 6, 8, 9, 9.5, 9, 8.5, 8, 7, 6, 4.5];
   const people = Array.from({ length: 2600 }, (_, i) => 'm' + i.toString(36) + Math.floor(rnd() * 1e6).toString(36));
@@ -51,7 +52,7 @@ export function mockSnapshot() {
     const insta = rnd() < .22; const own = !insta && rnd() < .7;
     const ph = people[Math.floor(rnd() * people.length)];
     const num = (insta ? 'FR00' : 'F00') + (n++);
-    const d = { id: String(5e10 + n), co: CO[Math.floor(rnd() * CO.length)], num, own, insta, cr: new Date(t).toISOString(), ent: {}, ex: {} };
+    const d = { id: String(5e10 + n), co: CO[Math.floor(rnd() * CO.length)], num, own, oid: own ? opAt(t) : null, insta, cr: new Date(t).toISOString(), ent: {}, ex: {} };
     const first = insta ? ST.INSTA : ST.NEW;
     d.ent[first] = d.cr;
     const age = now - t;
@@ -72,8 +73,9 @@ export function mockSnapshot() {
   calls.sort((a, b) => (a.ts < b.ts ? -1 : 1));
   const qi = new Map(); const li = new Map();
   const idx = (m, v) => (v == null ? -1 : m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
-  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '']);
-  const snap = { syncedAt: new Date(now - 7 * 60e3).toISOString(), calls: { quals: [...qi.keys()], lines: [...li.keys()], rows }, deals, partial: false };
+  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '']);
+  const owners = { 101: { n: 'Оператор А' }, 102: { n: 'Оператор Б' }, 103: { n: 'Оператор В' }, 104: { n: 'Оператор Г' }, 105: { n: 'Оператор Д' }, 106: { n: 'Оператор Е', off: true } };
+  const snap = { syncedAt: new Date(now - 7 * 60e3).toISOString(), calls: { quals: [...qi.keys()], lines: [...li.keys()], rows }, deals, owners, partial: false };
   cache = { at: Date.now(), snap };
   return snap;
 }
