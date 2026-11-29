@@ -147,8 +147,12 @@ io.open(OUT, "w", encoding="utf-8").write(html)
 skeleton = ('<!doctype html><html lang="uk"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             '<meta name="robots" content="noindex,nofollow">'
-            '<style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>'
-            '</head><body>')
+            '<style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>')
+# The page's own <head> tags end up inside <body> of this skeleton, where browsers ignore the tab icon and title,
+# so both are copied into the real <head>.
+_icon = re.search(r'<link rel="icon"[^>]*>', html); _title = re.search(r'<title>[^<]*</title>', html)
+assert _icon and _title
+skeleton += _title.group(0) + _icon.group(0) + '</head><body>'
 io.open(os.path.join(ROOT, "dist", "index.html"), "w", encoding="utf-8").write(skeleton + html + "</body></html>")
 # Signed-in version for Vercel: served only by api/page.js after Microsoft sign-in (never public).
 # The runtime comes first so the page finds its database interface when it starts; api/page.js fills in the user.

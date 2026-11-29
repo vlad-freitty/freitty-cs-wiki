@@ -1,4 +1,4 @@
-<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body><script>/* Vercel runtime: connects the wiki page to its own sign-in and database (api/*).
+<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><title>Freitty CS Wiki</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%231d55a6%22/%3E%3Ctext x=%2216%22 y=%2221%22 font-family=%22monospace%22 font-size=%2213%22 font-weight=%22600%22 fill=%22white%22 text-anchor=%22middle%22%3ECS%3C/text%3E%3C/svg%3E"></head><body><script>/* Vercel runtime: connects the wiki page to its own sign-in and database (api/*).
    The page was written against the claude.use('db' | 'user' | 'downloads') interface; this file provides the same
    interface backed by /api/db and /api/users, so acknowledgements, roles, assignments and the journal work as-is. */
 (function () {
@@ -830,7 +830,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 2px}
 .me-chip.due{border-color:var(--crit);color:var(--crit)}
 
 /* layout */
-.layout{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:calc(100vh - 60px)}
+.layout{display:grid;grid-template-columns:clamp(300px,24vw,400px) minmax(0,1fr);min-height:calc(100vh - 60px)}
 body.noside .layout{grid-template-columns:minmax(0,1fr)}
 body.noside .side{display:none}
 .side{border-right:1px solid var(--line);background:var(--surface);padding:12px 12px 40px max(12px,env(safe-area-inset-left,0px));position:sticky;top:calc(env(safe-area-inset-top,0px) + 57px);height:calc(100vh - 57px - env(safe-area-inset-top,0px));overflow:auto}
@@ -855,6 +855,7 @@ body.noside .side{display:none}
 .side a .dot{flex-shrink:0;width:8px;height:8px;border-radius:50%}
 .side a .mt{font-size:12px;color:var(--muted);font-family:var(--mono);line-height:16px}
 .dot.ok{background:var(--ok)} .dot.re{background:var(--warn)} .dot.no{background:var(--crit)}
+.side a .lb,.side .gl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .main{min-width:0;padding-block:24px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1080px;margin:0 auto}
 .main.wide{padding-block:16px 24px}
@@ -1245,7 +1246,7 @@ body::before{background:var(--bg)}
 .side summary.sgh{padding:8px;gap:8px;border-radius:var(--r);font-size:14px;line-height:20px;font-weight:600}
 .side .gi{width:24px;height:24px;border-radius:6px;font-size:16px}
 .side summary.sgh .n{font-size:12px;line-height:16px;padding:0 8px;border-radius:9999px}
-.side .sgb{margin:2px 0 8px 12px;padding-left:12px;gap:2px}
+.side .sgb{margin:2px 0 8px 16px;padding-left:8px;gap:2px}
 .side a{padding:8px;gap:8px;border-radius:var(--r);font-size:14px;line-height:20px;font-weight:500;color:color-mix(in srgb,var(--fg) 86%,var(--muted))}
 .side a:hover{color:var(--fg)}
 .side a.on{font-weight:600;color:var(--fg)}
@@ -7882,7 +7883,8 @@ const QUIZ = (() => { const q = {
   }
  ]
 }; delete q._about; return q; })();
-const sgOpen = store.get('sg') || {};
+// Sidebar groups work as an accordion: one open at a time. When the page changes, the group holding it opens.
+let sgCur = null, sgRoute = null, sgFound = false;
 const PH = {home:'house', check:'check-circle', grad:'graduation-cap', help:'question', users:'users-three', list:'list-bullets', shield:'shield', shieldok:'shield-check',
   calc:'calculator', dollar:'currency-dollar', clipboard:'clipboard-text', file:'file-text', branch:'git-branch', repeat:'arrows-clockwise', box:'package', map:'map-trifold',
   route:'path', rocket:'rocket-launch', book:'book-open', db:'database', archive:'archive', target:'target', gauge:'gauge', flow:'flow-arrow', bulb:'lightbulb', scale:'scales',
@@ -7903,9 +7905,10 @@ function sideHtml(route){
     if (code && req.has(code) && !S.offsite) { const st = ackState(code, own); tail = `<span class="dot ${st}" title="${st==='ok'?'Ознайомлений(а)':st==='re'?'Нова версія — ознайомтесь знову':'Потрібне ознайомлення'}"></span>`; }
     else if (opts.tail) tail = `<span class="mt">${opts.tail}</span>`;
     const lead = code ? `<span class="c">${code}</span>` : opts.num ? `<span class="c num">${opts.num}</span>` : `<span class="ii">${ic(opts.icon || 'file')}</span>`;
-    return `<a class="${on}" href="#${href}">${lead}<span class="lb">${esc(label)}</span>${tail}</a>`;
+    return `<a class="${on}" href="#${href}" title="${esc(label)}">${lead}<span class="lb">${esc(label)}</span>${tail}</a>`;
   };
-  const group = (id, label, icon, col, inner, count) => `<details class="sg" data-sg="${id}" style="--gc:var(${col})" ${sgOpen[id] === false ? '' : 'open'}><summary class="sgh"><span class="gi">${ic(icon, 15)}</span><span class="gl">${esc(label)}</span>${count?`<span class="n">${count}</span>`:''}</summary><div class="sgb">${inner}</div></details>`;
+  const hits = [];
+  const group = (id, label, icon, col, inner, count) => { if (inner.includes('<a class="on"')) hits.push(id); return `<details class="sg" data-sg="${id}" style="--gc:var(${col})" %%sg:${id}%%><summary class="sgh"><span class="gi">${ic(icon, 15)}</span><span class="gl">${esc(label)}</span>${count?`<span class="n">${count}</span>`:''}</summary><div class="sgb">${inner}</div></details>`; };
   // Settings live in the user menu (top right); work cards sit with the daily pages.
   let h = group('work', 'Робота', 'brief', '--g-blue', item('home','Що робити, коли…', {icon:'home'}) + (S.offsite ? '' : item('me','Мої ознайомлення', {icon:'check'})) + item('newbie','Шлях новачка', {icon:'grad'}) + CARDS.map(c => item('card-'+c.id, c.title, {icon:'clipboard'})).join(''));
   h += group('prices', 'Склади і ціни', 'map', '--g-green', PRICE_TOOLS.map(t => item(t.route, t.title, {icon:t.icon})).join(''), PRICE_TOOLS.length);
@@ -7922,7 +7925,10 @@ function sideHtml(route){
   h += group('kb', 'База знань', 'layers', '--g-slate', item('registry','Реєстр документів', {icon:'db'}) + item('archive','Архів версій', {icon:'archive'}) + item('roles','Політика ролей', {icon:'shield'}) + item('legend','Як влаштована база', {icon:'info'}));
   // Pages about building the base itself (design session package): for managers and the static copy, not for daily work.
   if (S.admin || S.offsite) h += group('dev', 'Розвиток бази', 'bulb', '--g-slate', item('questions','Відкриті питання і блокери', {icon:'help'}) + item('core','Ядро v1', {icon:'target'}) + item('ready','Готовність бази', {icon:'gauge'}) + item('streams','Потоки', {icon:'flow'}) + item('proposals','Пропозиції змін', {icon:'bulb'}) + item('decisions','Журнал рішень', {icon:'scale'}) + item('demand','Знімок попиту', {icon:'chart'}));
-  return h;
+  // the page's group opens once per page change (also when its link appears only after roles load)
+  if (route !== sgRoute){ sgRoute = route; sgFound = false; }
+  if (!sgFound && hits.length){ sgCur = hits[0]; sgFound = true; }
+  return h.replace(/ %%sg:([\w-]+)%%/g, (_, id) => id === sgCur ? ' open' : '');
 }
 
 /* ---------------- blocks with collapsible sections ---------------- */
@@ -9751,7 +9757,11 @@ function legacyInit(p){
 window.addEventListener('hashchange', () => { lastRoute = null; const dd = $('#umDd'); if (dd && !dd.hidden) toggleUserMenu(false); render(); });
 
 /* ---------------- events ---------------- */
-document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('details.sg')){ sgOpen[d.dataset.sg] = d.open; store.set('sg', sgOpen); } }, true);
+document.addEventListener('toggle', e => {
+  const d = e.target; if (!(d.matches && d.matches('details.sg'))) return;
+  if (d.open){ sgCur = d.dataset.sg; document.querySelectorAll('details.sg[open]').forEach(o => { if (o !== d) o.open = false; }); }
+  else if (sgCur === d.dataset.sg) sgCur = null;
+}, true);
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.rf){ RF[t.dataset.rf] = t.value; render(); }
