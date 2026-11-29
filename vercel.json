@@ -5,7 +5,8 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "functions": {
-    "api/page.js": { "includeFiles": "private/wiki.html" }
+    "api/page.js": { "includeFiles": "private/wiki.html" },
+    "api/monitor.js": { "maxDuration": 60 }
   },
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/api/page" }

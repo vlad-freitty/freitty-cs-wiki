@@ -1,0 +1,245 @@
+// CS monitoring: pulls calls and orders from HubSpot into Neon and serves a compact snapshot to the page.
+// HubSpot is the single source (decision 2026-11-29): Dialpad calls with `call_qualification`, deals in «FREITTY Hub Orders».
+// Client phone numbers never leave the server: they are replaced by a keyed hash (POL-02), enough to match a missed call
+// with its callback and to count unique callers.
+import crypto from 'node:crypto';
+import { rawSql, cfg } from './_lib.js';
+
+const env = (k) => (process.env[k] || '').trim();
+export const hsToken = () => env('HUBSPOT_TOKEN');
+const API = 'https://api.hubapi.com';
+export const DAYS = 56;                 // history kept and shown: 8 weeks
+export const STALE_MS = 30 * 60 * 1000; // refresh when the snapshot is older than 30 minutes
+const BUDGET_MS = 40 * 1000;            // one request never syncs longer than this (Vercel limit 60 s)
+export const PIPELINE = '904454955';    // FREITTY Hub Orders
+// Stages before «Arrived To Hub» are monitored; after it the order belongs to the hub and payments.
+export const STAGES = {
+  '1368516779': 'New Order', '1406172998': 'Insta', '1368516780': 'Accepted', '1368516781': 'Arrived To Hub',
+  '1368516782': 'In Progress', '1368516783': 'Processed', '1368516784': 'Closed', '1369952597': 'Paid',
+  '1368516785': 'Cancelled By Us', '1369952598': 'Customer Cancelled',
+};
+export const OPEN_STAGES = ['1368516779', '1406172998', '1368516780'];
+const ARRIVED = '1368516781';
+const STATUS = { COMPLETED: 0, MISSED: 1, CANCELED: 2, NO_ANSWER: 3, BUSY: 3, FAILED: 3 };
+
+/* ---------------- phone hash ---------------- */
+let hkey = null;
+function phoneKey() {
+  if (!hkey) {
+    const s = env('SESSION_SECRET') || env('AZURE_CLIENT_SECRET') || (cfg.mock() ? 'local-test-secret' : '');
+    if (!s) throw new Error('SESSION_SECRET or AZURE_CLIENT_SECRET is not set');
+    hkey = crypto.createHmac('sha256', s).update('freitty-cs-wiki/phone/v1').digest();
+  }
+  return hkey;
+}
+export function phoneHash(raw) {
+  const d = String(raw || '').replace(/\D/g, '').slice(-10);
+  if (d.length < 10) return '';
+  return crypto.createHmac('sha256', phoneKey()).update(d).digest('base64url').slice(0, 10);
+}
+
+/* ---------------- storage: Neon, or memory for local tests ---------------- */
+const mem = { calls: new Map(), kv: new Map() };
+let ready = null;
+async function db(text, params) { return rawSql(text, params); }
+async function ensure() {
+  if (ready) return ready;
+  ready = (async () => {
+    const r = await db(`CREATE TABLE IF NOT EXISTS mon_calls (id bigint PRIMARY KEY, ts timestamptz NOT NULL, dir smallint NOT NULL,
+      st smallint NOT NULL, q text, dur integer, line text, ph text)`);
+    if (r === null) return;
+    await db(`CREATE INDEX IF NOT EXISTS mon_calls_ts ON mon_calls (ts)`);
+    await db(`CREATE TABLE IF NOT EXISTS mon_kv (k text PRIMARY KEY, v jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`);
+  })();
+  return ready;
+}
+export const kv = {
+  async get(k) {
+    await ensure();
+    const r = await db(`SELECT v FROM mon_kv WHERE k = $1`, [k]);
+    if (r === null) return mem.kv.has(k) ? structuredClone(mem.kv.get(k)) : null;
+    return r[0] ? r[0].v : null;
+  },
+  async set(k, v) {
+    await ensure();
+    const r = await db(`INSERT INTO mon_kv (k, v, at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, at = now()`, [k, JSON.stringify(v)]);
+    if (r === null) mem.kv.set(k, structuredClone(v));
+  },
+  // Take the sync lock unless someone took it less than 90 s ago. Returns true when this request may sync.
+  async lock() {
+    await ensure();
+    const now = Date.now();
+    const r = await db(`INSERT INTO mon_kv (k, v, at) VALUES ('lock', $1::jsonb, now())
+      ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, at = now() WHERE mon_kv.at < now() - interval '90 seconds' RETURNING k`, [JSON.stringify(now)]);
+    if (r === null) { const t = mem.kv.get('lock') || 0; if (now - t < 90000) return false; mem.kv.set('lock', now); return true; }
+    return r.length > 0;
+  },
+  async unlock() {
+    const r = await db(`DELETE FROM mon_kv WHERE k = 'lock'`, []);
+    if (r === null) mem.kv.delete('lock');
+  },
+};
+async function upsertCalls(rows) {
+  if (!rows.length) return;
+  await ensure();
+  const cols = [[], [], [], [], [], [], [], []];
+  rows.forEach((c) => [c.id, c.ts, c.dir, c.st, c.q, c.dur, c.line, c.ph].forEach((v, i) => cols[i].push(v)));
+  const r = await db(`INSERT INTO mon_calls (id, ts, dir, st, q, dur, line, ph)
+    SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::smallint[], $4::smallint[], $5::text[], $6::integer[], $7::text[], $8::text[])
+    ON CONFLICT (id) DO UPDATE SET ts = EXCLUDED.ts, dir = EXCLUDED.dir, st = EXCLUDED.st, q = EXCLUDED.q, dur = EXCLUDED.dur, line = EXCLUDED.line, ph = EXCLUDED.ph`, cols);
+  if (r === null) rows.forEach((c) => mem.calls.set(String(c.id), c));
+}
+export async function readCalls() {
+  await ensure();
+  const since = new Date(Date.now() - DAYS * 864e5).toISOString();
+  const r = await db(`SELECT id::text AS id, ts, dir, st, q, dur, line, ph FROM mon_calls WHERE ts >= $1 ORDER BY ts`, [since]);
+  if (r === null) return [...mem.calls.values()].filter((c) => c.ts >= since).sort((a, b) => (a.ts < b.ts ? -1 : 1));
+  return r.map((c) => ({ ...c, ts: new Date(c.ts).toISOString() }));
+}
+async function pruneCalls() {
+  const before = new Date(Date.now() - (DAYS + 7) * 864e5).toISOString();
+  const r = await db(`DELETE FROM mon_calls WHERE ts < $1`, [before]);
+  if (r === null) for (const [k, c] of mem.calls) if (c.ts < before) mem.calls.delete(k);
+}
+
+/* ---------------- HubSpot API ---------------- */
+let lastSearch = 0;
+async function hs(method, path, body, attempt = 0) {
+  if (path.includes('/search')) { // search endpoints: at most 5 requests a second per account
+    const wait = lastSearch + 220 - Date.now(); if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastSearch = Date.now();
+  }
+  const r = await fetch(API + path, { method, headers: { Authorization: 'Bearer ' + hsToken(), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 429 && attempt < 4) { await new Promise((res) => setTimeout(res, 1100 * (attempt + 1))); return hs(method, path, body, attempt + 1); }
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    const e = new Error(`HubSpot ${r.status} ${path}: ${t.slice(0, 300)}`); e.status = r.status; throw e;
+  }
+  return r.json();
+}
+const CALL_PROPS = ['hs_timestamp', 'hs_lastmodifieddate', 'hs_call_direction', 'hs_call_status', 'hs_call_duration', 'call_qualification',
+  'dialpad_shared_line_name', 'hs_call_from_number', 'hs_call_to_number'];
+function compactCall(o) {
+  const p = o.properties || {};
+  const dir = p.hs_call_direction === 'OUTBOUND' ? 0 : 1;
+  return {
+    id: String(o.id), ts: new Date(p.hs_timestamp || o.createdAt).toISOString(), dir,
+    st: STATUS[p.hs_call_status] ?? 3, q: (p.call_qualification || '').trim() || null,
+    dur: p.hs_call_duration ? Math.round(+p.hs_call_duration / 1000) : null,
+    line: (p.dialpad_shared_line_name || '').trim() || null,
+    ph: phoneHash(dir ? p.hs_call_from_number : p.hs_call_to_number) || null,
+  };
+}
+
+// Calls: one cursor on «last modified», ascending. The first run back-fills 8 weeks, later runs take only what changed.
+// Search returns at most 10 000 results per query, so the query restarts from the newest cursor before that.
+async function syncCalls(deadline) {
+  const floor = Date.now() - DAYS * 864e5;
+  let cursor = Math.max(+(await kv.get('calls_cursor')) || 0, floor) - 5 * 60 * 1000; // 5 min overlap: late writes in HubSpot
+  let after = 0; let total = 0;
+  while (Date.now() < deadline) {
+    const body = {
+      filterGroups: [{ filters: [
+        { propertyName: 'hs_lastmodifieddate', operator: 'GTE', value: String(cursor) },
+        { propertyName: 'hs_timestamp', operator: 'GTE', value: String(floor) },
+      ] }],
+      sorts: [{ propertyName: 'hs_lastmodifieddate', direction: 'ASCENDING' }],
+      properties: CALL_PROPS, limit: 200, ...(after ? { after: String(after) } : {}),
+    };
+    const j = await hs('POST', '/crm/v3/objects/calls/search', body);
+    const res = j.results || [];
+    await upsertCalls(res.map(compactCall));
+    total += res.length;
+    const lastMod = res.length ? Date.parse(res[res.length - 1].properties.hs_lastmodifieddate) : cursor;
+    const next = j.paging?.next?.after;
+    if (!next) { await kv.set('calls_cursor', Math.max(lastMod, cursor)); return { done: true, total }; }
+    if (+next >= 9800) { cursor = lastMod; after = 0; await kv.set('calls_cursor', cursor); }
+    else after = +next;
+  }
+  return { done: false, total };
+}
+
+const DEAL_PROPS = ['dealname', 'dealstage', 'createdate', 'hubspot_owner_id',
+  ...[...OPEN_STAGES, ARRIVED].map((s) => 'hs_v2_date_entered_' + s), ...OPEN_STAGES.map((s) => 'hs_v2_date_exited_' + s)];
+async function searchDeals(filters, deadline) {
+  const out = []; let after = 0;
+  do {
+    if (Date.now() > deadline) break;
+    const j = await hs('POST', '/crm/v3/objects/deals/search', { filterGroups: [{ filters }], properties: DEAL_PROPS, limit: 200, ...(after ? { after: String(after) } : {}) });
+    out.push(...(j.results || []));
+    after = j.paging?.next?.after ? +j.paging.next.after : 0;
+  } while (after && after < 9800);
+  return out;
+}
+// Order number and company from the deal name «COMPANY | F0011186». FR numbers are Insta orders.
+function dealInfo(o) {
+  const p = o.properties || {};
+  const name = String(p.dealname || '');
+  const i = name.lastIndexOf('|');
+  const co = (i >= 0 ? name.slice(0, i) : name).trim();
+  const num = (i >= 0 ? name.slice(i + 1) : '').trim();
+  const ent = {}; const ex = {};
+  // Only what the page uses: entry into the monitored stages and «Arrived», exit from the monitored stages.
+  for (const s of [...OPEN_STAGES, ARRIVED]) if (p['hs_v2_date_entered_' + s]) ent[s] = p['hs_v2_date_entered_' + s];
+  for (const s of OPEN_STAGES) if (p['hs_v2_date_exited_' + s]) ex[s] = p['hs_v2_date_exited_' + s];
+  return { id: String(o.id), co, num, st: p.dealstage, cr: p.createdate, own: !!p.hubspot_owner_id, insta: /^FR/i.test(num) || p.dealstage === '1406172998', ent, ex };
+}
+const isTest = (d) => /\btest\b/i.test(d.co) || /\btest\b/i.test(d.num);
+
+// Phones of the contacts on client-created orders (no owner, or Insta): the follow-up is an outbound call to them.
+async function contactPhones(dealIds, known) {
+  const need = dealIds.filter((id) => !known[id]);
+  for (let i = 0; i < need.length; i += 100) {
+    const part = need.slice(i, i + 100);
+    const a = await hs('POST', '/crm/v4/associations/deals/contacts/batch/read', { inputs: part.map((id) => ({ id })) });
+    const byDeal = {}; const cids = new Set();
+    (a.results || []).forEach((r) => { byDeal[r.from.id] = (r.to || []).map((t) => String(t.toObjectId)); byDeal[r.from.id].forEach((c) => cids.add(c)); });
+    const phones = {};
+    const ids = [...cids];
+    for (let k = 0; k < ids.length; k += 100) {
+      const c = await hs('POST', '/crm/v3/objects/contacts/batch/read', { properties: ['phone', 'mobilephone'], inputs: ids.slice(k, k + 100).map((id) => ({ id })) });
+      (c.results || []).forEach((x) => { phones[x.id] = [x.properties?.phone, x.properties?.mobilephone].map(phoneHash).filter(Boolean); });
+    }
+    part.forEach((id) => { known[id] = [...new Set((byDeal[id] || []).flatMap((c) => phones[c] || []))]; });
+  }
+  return known;
+}
+
+async function syncDeals(deadline) {
+  const since = String(Date.now() - DAYS * 864e5);
+  const [open, recent] = await Promise.all([
+    searchDeals([{ propertyName: 'pipeline', operator: 'EQ', value: PIPELINE }, { propertyName: 'dealstage', operator: 'IN', values: OPEN_STAGES }], deadline),
+    searchDeals([{ propertyName: 'pipeline', operator: 'EQ', value: PIPELINE }, { propertyName: 'createdate', operator: 'GTE', value: since }], deadline),
+  ]);
+  const byId = new Map();
+  [...recent, ...open].forEach((o) => byId.set(String(o.id), dealInfo(o)));
+  const deals = [...byId.values()].filter((d) => !isTest(d));
+  const phones = (await kv.get('deal_phones')) || {};
+  const client = deals.filter((d) => !d.own || d.insta).map((d) => d.id);
+  await contactPhones(client, phones);
+  const keep = {}; client.forEach((id) => { keep[id] = phones[id] || []; });
+  await kv.set('deal_phones', keep);
+  deals.forEach((d) => { if (keep[d.id]) d.ph = keep[d.id]; });
+  await kv.set('deals', deals);
+}
+
+// Brings the snapshot up to date. Returns {ok, partial, error}.
+export async function sync() {
+  if (!hsToken()) return { ok: false, error: 'HUBSPOT_TOKEN is not set' };
+  if (!(await kv.lock())) return { ok: true, busy: true };
+  const deadline = Date.now() + BUDGET_MS;
+  try {
+    const c = await syncCalls(deadline);
+    if (Date.now() < deadline) await syncDeals(deadline + 10000);
+    if (c.done) { await kv.set('synced_at', new Date().toISOString()); await pruneCalls(); }
+    else await kv.set('partial_at', new Date().toISOString());
+    return { ok: true, partial: !c.done, calls: c.total };
+  } catch (e) {
+    console.error('monitor sync', e);
+    await kv.set('last_error', { at: new Date().toISOString(), msg: String(e.message || e).slice(0, 400) });
+    return { ok: false, error: e.status === 401 || e.status === 403 ? 'HubSpot відмовив у доступі: перевірте HUBSPOT_TOKEN і його права' : 'Не вдалося оновити дані з HubSpot' };
+  } finally {
+    await kv.unlock().catch(() => {});
+  }
+}
+export { ARRIVED };

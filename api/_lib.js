@@ -139,6 +139,14 @@ async function ensure() {
   })();
   return ready;
 }
+// Raw access for modules with their own tables (CS monitoring). null when there is no database (local tests).
+export async function rawSql(text, params = []) {
+  if (!cfg.dbUrl()) {
+    if (process.env.VERCEL) throw new Error('DATABASE_URL is not set: connect the Neon database to this project');
+    return null;
+  }
+  return sql(text, params);
+}
 export const store = {
   async get(path) {
     await ensure();

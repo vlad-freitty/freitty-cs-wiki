@@ -1,0 +1,87 @@
+// CS monitoring (Керівник, Адміністратор, Власник).
+// GET  /api/monitor            snapshot: calls and orders for 8 weeks + shift schedule; refreshes from HubSpot when older than 30 min
+// GET  /api/monitor?refresh=1  refresh now (not more often than every 2 minutes)
+// POST /api/monitor {shifts}   save the shift schedule (Kyiv time). Past days keep the schedule that was in force then.
+import { currentUser, withAccess, store, json, readBody, sameOrigin, cfg } from './_lib.js';
+import { hsToken, sync, kv, readCalls, STALE_MS, STAGES, OPEN_STAGES, DAYS } from './_hubspot.js';
+import { mockSnapshot } from './_monitor_mock.js';
+
+const SHIFTS_DOC = 'config/monitor-shifts';
+export const DEFAULT_SHIFTS = [
+  { id: 'morning', name: 'Ранкова', start: '07:00', end: '15:00', days: [1, 2, 3, 4, 5, 6, 7] },
+  { id: 'day', name: 'Денна', start: '15:00', end: '23:00', days: [1, 2, 3, 4, 5, 6, 7] },
+  { id: 'night', name: 'Нічна', start: '23:00', end: '07:00', days: [1, 2, 3, 4, 5, 6, 7] },
+];
+const kyivDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+async function shiftsDoc() {
+  const d = await store.get(SHIFTS_DOC).catch(() => null);
+  return d && Array.isArray(d.versions) && d.versions.length ? d : { versions: [{ from: '2000-01-01', shifts: DEFAULT_SHIFTS }] };
+}
+function cleanShifts(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 12) return null;
+  const hm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const seen = new Set();
+  const out = [];
+  for (const s of list) {
+    const name = String(s?.name || '').trim().slice(0, 40);
+    let id = String(s?.id || '').replace(/[^a-z0-9-]/gi, '').slice(0, 24) || 's' + Math.random().toString(36).slice(2, 8);
+    while (seen.has(id)) id += 'x';
+    const days = [...new Set((s?.days || []).map(Number).filter((n) => n >= 1 && n <= 7))].sort();
+    if (!name || !hm.test(s?.start) || !hm.test(s?.end) || s.start === s.end || !days.length) return null;
+    seen.add(id); out.push({ id, name, start: s.start, end: s.end, days });
+  }
+  return out;
+}
+
+// Compact payload: dictionaries for qualifications and lines, one array per call.
+function pack(calls) {
+  const qi = new Map(); const li = new Map();
+  const idx = (m, v) => (v == null ? -1 : m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
+  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '']);
+  return { quals: [...qi.keys()], lines: [...li.keys()], rows };
+}
+
+export default async function handler(req, res) {
+  let u = currentUser(req);
+  if (!u) return json(res, 401, { code: 'unauthenticated', error: 'Увійдіть знову' });
+  try {
+    u = await withAccess(u);
+    if (!u.manager) return json(res, 403, { code: 'forbidden', error: 'Моніторинг бачать Керівник, Адміністратор і Власник' });
+
+    if (req.method === 'POST') {
+      if (!sameOrigin(req)) return json(res, 403, { code: 'invalid_argument', error: 'origin' });
+      const body = await readBody(req);
+      const shifts = cleanShifts(body.shifts);
+      if (!shifts) return json(res, 400, { code: 'invalid_argument', error: 'Перевірте зміни: назва, початок і кінець у форматі ГГ:ХХ, хоча б один день' });
+      const doc = await shiftsDoc();
+      const today = kyivDate();
+      const versions = doc.versions.filter((v) => v.from < today);
+      versions.push({ from: today, shifts, by: u.id, at: new Date().toISOString() });
+      await store.set(SHIFTS_DOC, { versions: versions.slice(-60) });
+      return json(res, 200, { ok: true, shifts: { versions } });
+    }
+    if (req.method !== 'GET') return json(res, 405, { code: 'invalid_argument', error: 'method' });
+
+    const shifts = await shiftsDoc();
+    const base = { now: new Date().toISOString(), days: DAYS, stages: STAGES, open: OPEN_STAGES, shifts, portal: '44309071' };
+    if (!hsToken()) {
+      if (cfg.mock()) return json(res, 200, { ...base, ...mockSnapshot(), demo: true });
+      return json(res, 200, { ...base, error: 'HUBSPOT_TOKEN не задано у Vercel', calls: pack([]), deals: [] });
+    }
+    const q = new URL(req.url, 'http://x').searchParams;
+    const syncedAt = await kv.get('synced_at');
+    const age = syncedAt ? Date.now() - Date.parse(syncedAt) : Infinity;
+    let status = null;
+    if (age > STALE_MS || (q.get('refresh') === '1' && age > 2 * 60 * 1000) || q.get('more') === '1') status = await sync();
+    const [calls, deals, synced, lastErr] = await Promise.all([readCalls(), kv.get('deals'), kv.get('synced_at'), kv.get('last_error')]);
+    return json(res, 200, {
+      ...base, syncedAt: synced, calls: pack(calls), deals: deals || [],
+      partial: !!status?.partial || !synced, busy: !!status?.busy,
+      error: status && !status.ok ? status.error : null, lastError: lastErr || null,
+    });
+  } catch (e) {
+    console.error('monitor', e);
+    return json(res, 500, { code: 'unavailable', error: 'Сервер тимчасово недоступний' });
+  }
+}
