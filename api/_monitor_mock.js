@@ -13,7 +13,7 @@ export function mockSnapshot() {
   const start = now - 92 * 864e5;
   const calls = []; let id = 1;
   const opAt = (t) => { const h = new Date(t).getUTCHours(); const pool = h >= 4 && h < 12 ? ['105', '106'] : h < 20 ? ['101', '102', '103'] : ['103', '104']; return pool[Math.floor(rnd() * pool.length)]; };
-  const add = (t, dir, st, q, dur, line, ph) => { if (t <= now) calls.push({ id: String(id++), ts: new Date(t).toISOString(), dir, st, q, dur, line, ph, own: st === 0 || dir === 0 ? opAt(t) : null }); };
+  const add = (t, dir, st, q, dur, line, ph) => { if (t > now) return; const own = st === 0 || dir === 0 ? opAt(t) : null; const lag = q ? (own === '104' ? 600 + rnd() * 5400 : 20 + rnd() * rnd() * 2400) : 0; calls.push({ id: String(id++), ts: new Date(t).toISOString(), dir, st, q, dur, line, ph, own, qlag: q && q !== 'Missed Call' ? Math.round(lag) : -1 }); };
   // Hourly inbound intensity by UTC hour: Chicago business day (14–24 UTC) is busiest.
   const HOURLY = [3, 2, 1.5, 1, .6, .4, .3, .3, .4, .6, .9, 1.2, 2, 3.5, 6, 8, 9, 9.5, 9, 8.5, 8, 7, 6, 4.5];
   const people = Array.from({ length: 2600 }, (_, i) => 'm' + i.toString(36) + Math.floor(rnd() * 1e6).toString(36));
@@ -45,23 +45,31 @@ export function mockSnapshot() {
     }
   }
   // Orders: FREITTY Hub Orders, created over 8 weeks; most arrive within a day, some get stuck.
-  const ST = { NEW: '1368516779', INSTA: '1406172998', ACC: '1368516780', ARR: '1368516781', PROG: '1368516782', CLOSED: '1368516784', CANC: '1369952598' };
+  const ST = { NEW: '1368516779', INSTA: '1406172998', ACC: '1368516780', ARR: '1368516781', PROG: '1368516782', PROC: '1368516783', CLOSED: '1368516784', PAID: '1369952597', CANC: '1369952598', CANCUS: '1368516785' };
+  const LOCS = ['Markham, IL', 'Denver, CO', 'Stockton, CA', 'Columbus, OH', 'Greenville, SC', 'Portland, OR', 'Reno, NV', 'Dallas, TX'];
+  const LOCW = [30, 18, 14, 10, 9, 6, 4, 3]; const LOCWIN = [.82, .7, .77, .6, .74, .5, .66, .8];
   const CO = ['NORTHLINE CARRIERS LLC', 'BLUE RIVER FREIGHT INC', 'ARC TRANSPORT LLC', 'MIDWAY HAULING INC', 'KESTREL LOGISTICS LLC', 'PRAIRIE ROAD INC', 'SUMMIT DRAYAGE LLC', 'IRONWOOD EXPRESS INC', 'GRANITE LANE LLC', 'OAKMONT CARRIERS INC'];
   const deals = []; let n = 11000;
   for (let t = start; t < now; t += (40 + rnd() * 80) * 60e3) {
     const insta = rnd() < .22; const own = !insta && rnd() < .7;
     const ph = people[Math.floor(rnd() * people.length)];
     const num = (insta ? 'FR00' : 'F00') + (n++);
-    const d = { id: String(5e10 + n), co: CO[Math.floor(rnd() * CO.length)], num, own, oid: own ? opAt(t) : null, insta, cr: new Date(t).toISOString(), ent: {}, ex: {} };
+    const li2 = LOCS.indexOf(pick(LOCS, LOCW)); const oid = own ? opAt(t) : null;
+    const d = { id: String(5e10 + n), co: CO[Math.floor(rnd() * CO.length)], num, own, oid, insta, cr: new Date(t).toISOString(), ent: {}, ex: {}, loc: LOCS[li2], amt: Math.round(20 + rnd() * rnd() * 400), why: null };
     const first = insta ? ST.INSTA : ST.NEW;
     d.ent[first] = d.cr;
     const age = now - t;
     const toAcc = (0.2 + rnd() * rnd() * 30) * 3600e3; const toArr = (0.5 + rnd() * rnd() * 40) * 3600e3;
     if (age > toAcc && rnd() < .93) {
       d.ex[first] = new Date(t + toAcc).toISOString(); d.ent[ST.ACC] = d.ex[first];
-      if (age > toAcc + toArr && rnd() < .95) { d.ex[ST.ACC] = new Date(t + toAcc + toArr).toISOString(); d.ent[ST.ARR] = d.ex[ST.ACC]; d.st = age > toAcc + toArr + 864e5 ? ST.CLOSED : ST.ARR; }
-      else d.st = age > 10 * 864e5 && rnd() < .7 ? ST.CANC : ST.ACC;
-    } else d.st = age > 10 * 864e5 && rnd() < .8 ? ST.CANC : first;
+      const winP = LOCWIN[li2] * (oid === '104' ? .8 : oid === '101' ? 1.1 : 1);
+      if (age > toAcc + toArr && rnd() < winP) {
+        const ta = t + toAcc + toArr; d.ex[ST.ACC] = new Date(ta).toISOString(); d.ent[ST.ARR] = d.ex[ST.ACC];
+        const steps = [[ST.PROG, 2], [ST.PROC, 6], [ST.CLOSED, 20], [ST.PAID, 30]]; let tt = ta; d.st = ST.ARR;
+        for (const [stg, hrs] of steps) { tt += (0.5 + rnd() * hrs) * 3600e3; if (tt > now) break; d.ent[stg] = new Date(tt).toISOString(); d.st = stg; }
+      } else if (age > toAcc + 6 * 3600e3) { const c = rnd() < .5 ? ST.CANC : ST.CANCUS; d.st = c; d.ent[c] = new Date(t + toAcc + 6 * 3600e3).toISOString(); d.why = rnd() < .3 ? pick(['Client found another location', 'Price', 'No show', 'Duplicate'], [3, 3, 2, 1]) : null; }
+      else d.st = ST.ACC;
+    } else if (age > 10 * 864e5 && rnd() < .8) { d.st = ST.CANC; d.ent[ST.CANC] = new Date(t + 864e5).toISOString(); } else d.st = first;
     if (!own || insta) {
       d.ph = [ph];
       const r = rnd();
@@ -73,7 +81,7 @@ export function mockSnapshot() {
   calls.sort((a, b) => (a.ts < b.ts ? -1 : 1));
   const qi = new Map(); const li = new Map();
   const idx = (m, v) => (v == null ? -1 : m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
-  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '']);
+  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '', c.qlag ?? -1]);
   const owners = { 101: { n: 'Оператор А' }, 102: { n: 'Оператор Б' }, 103: { n: 'Оператор В' }, 104: { n: 'Оператор Г' }, 105: { n: 'Оператор Д' }, 106: { n: 'Оператор Е', off: true } };
   const snap = { syncedAt: new Date(now - 7 * 60e3).toISOString(), calls: { quals: [...qi.keys()], lines: [...li.keys()], rows }, deals, owners, partial: false };
   cache = { at: Date.now(), snap };

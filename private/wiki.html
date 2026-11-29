@@ -1435,6 +1435,25 @@ a.kb{color:var(--fg)} a.kb.pri{color:var(--accent-fg)}
 .hm .hh{font-family:var(--mono);color:var(--muted)}
 .hm .hd{color:var(--muted);text-align:left}
 .hm .hc2{height:24px;line-height:24px;border-radius:4px;background:var(--surface-2);font-variant-numeric:tabular-nums}
+.mon-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:0 0 24px;position:sticky;top:72px;z-index:5;background:var(--bg);padding-top:8px}
+.mon-tabs button{border:0;background:none;padding:8px 12px;font-size:14px;line-height:20px;font-weight:500;color:var(--muted);cursor:pointer;border-radius:var(--r) var(--r) 0 0;box-shadow:inset 0 -2px 0 transparent}
+.mon-tabs button:hover{color:var(--fg);background:var(--surface-2)}
+.mon-tabs button.on{color:var(--fg);box-shadow:inset 0 -2px 0 var(--accent)}
+#mon .tbl th{white-space:normal;vertical-align:bottom;hyphens:manual}
+#mon .tbl td,#mon .tbl th{padding-left:8px;padding-right:8px}
+.mon-ops td:first-child{white-space:nowrap}
+.hm .hc2.short{background:color-mix(in srgb,var(--crit) 40%,transparent);font-weight:600}
+.hm .hc2.okc{background:color-mix(in srgb,var(--ok) 25%,transparent)}
+.hm .hc2.over{background:var(--surface-2);color:var(--muted)}
+.hm .hc2 sub{font-size:12px;line-height:1;color:var(--muted);margin-left:2px;vertical-align:baseline;font-weight:400}
+.mon-fp{margin:12px 0 8px}
+.mon-fp .lim{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4}
+.mon-fp .lim2{fill:none;stroke:var(--line);stroke-width:1;stroke-dasharray:2 4}
+.mon-fp .p0{stroke:var(--muted);stroke-width:1.5}
+.mon-fp .fp.mid{fill:var(--accent)} .mon-fp .fp.hi{fill:var(--ok)} .mon-fp .fp.lo{fill:var(--crit)}
+.mon-fp .fpl{font-family:var(--font);font-size:12px;fill:var(--fg)}
+.mon-two2{display:grid;grid-template-columns:1fr;gap:16px}
+@media (min-width:1000px){.mon-two2{grid-template-columns:1fr 1fr}}
 @media (min-width:900px){.mon-h{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:560px){.mon-meta{margin-left:0}.hc .v{font-size:24px;line-height:32px}}
 
@@ -8879,7 +8898,7 @@ async function exportCsv(){
 /* ---------------- CS monitoring (#monitor): calls and orders from HubSpot, by shift ---------------- */
 // Shifts are set in Kyiv time; a shift that crosses midnight belongs to the day it starts. Everything is shown in Kyiv and Chicago.
 const TZK = 'Europe/Kyiv', TZC = 'America/Chicago';
-const MON = {data:null, prep:null, loading:false, err:null, period:'7d', from:null, to:null, gran:'auto', day:null, shift:'all', line:'all', op:'all', mx:'ans', opSort:'ans', edit:null, saving:false, msg:'', tries:0, timer:null};
+const MON = {data:null, prep:null, loading:false, err:null, period:'7d', from:null, to:null, gran:'auto', day:null, shift:'all', line:'all', op:'all', mx:'ans', opSort:'ans', tab:'overview', dgrp:'all', team:null, erl:null, edit:null, saving:false, msg:'', tries:0, timer:null};
 const MON_FAM = [
   {id:'sales', name:'Продажі першого дзвінка', q:['Deal','Channel Transfer','General Inquiry','Scout','Qualified Interrupted']},
   {id:'existing', name:'Існуючий ордер', q:['Follow Up / Update','External Driver']},
@@ -8947,16 +8966,20 @@ function monPrepare(){
   const D = MON.data; if (!D) return null;
   const now = Date.parse(D.now) || Date.now();
   const quals = (D.calls?.quals || []).map(monQ); const lines = D.calls?.lines || [];
-  const calls = (D.calls?.rows || []).map(r => ({t:r[0] * 1000, dir:r[1], st:r[2], q:r[3] >= 0 ? quals[r[3]] : null, dur:r[4] >= 0 ? r[4] : null, line:r[5] >= 0 ? lines[r[5]] : null, ph:r[6] || '', own:r[7] || null}));
+  const calls = (D.calls?.rows || []).map(r => ({t:r[0] * 1000, dir:r[1], st:r[2], q:r[3] >= 0 ? quals[r[3]] : null, dur:r[4] >= 0 ? r[4] : null, line:r[5] >= 0 ? lines[r[5]] : null, ph:r[6] || '', own:r[7] || null, qlag:r[8] >= 0 ? r[8] : null}));
   calls.sort((a, b) => a.t - b.t);
   const first = calls.length ? kDate(calls[0].t) : kDate(now);
   const inst = monInstances(first, addDays(kDate(now), 1));
   const byDay = {}; inst.forEach(i => { (byDay[kDate(i.a)] = byDay[kDate(i.a)] || []).push(i); });
   const instAt = t => { const d = kDate(t); return [...(byDay[addDays(d, -1)] || []), ...(byDay[d] || [])].filter(i => t >= i.a && t < i.b); };
   const nextStart = t => { if (instAt(t).length) return t; const n = inst.find(i => i.a > t); return n ? n.a : t; };
+  // CS = the list kept in the wiki (Налаштування → Склад КС). Empty list: everyone counts until it is filled in.
+  const team = new Set(D.settings?.team || []); const csAll = !team.size;
+  const isCs = id => !!id && (csAll || team.has(id));
   const byPh = {};
   calls.forEach(c => {
     c.inst = instAt(c.t); c.day = kDate(c.t);
+    c.ext = !!c.own && !isCs(c.own); // answered or dialled by someone outside CS
     c.int = c.q === 'Internal Communication';
     c.fam = c.q ? (MON_QFAM[c.q] || 'other') : 'none';
     if (c.ph) (byPh[c.ph] = byPh[c.ph] || []).push(c);
@@ -8973,19 +8996,24 @@ function monPrepare(){
     const deadline = nextStart(c.t) + 10 * 60000;
     const ev = same.find(o => o.t > c.t && o.t < c.t + 864e5 && (o.dir === 0 || (o.dir === 1 && o.st === 0)));
     if (!ev) c.cb = now < deadline ? 'wait' : 'none';
-    else if (ev.dir === 0) { c.cb = ev.t <= deadline ? 'ok' : 'late'; c.cbMin = (ev.t - c.t) / 60000; }
+    else if (ev.dir === 0) { c.cb = ev.t <= deadline ? 'ok' : 'late'; c.cbMin = (ev.t - c.t) / 60000; c.cbBy = ev.own; }
     else c.cb = 'self';
   });
   calls.forEach(c => { c.noq = c.st === 0 && !c.q && c.t < now - 30 * 60000 && !c.int; });
   // Orders before «Arrived To Hub»: time in the current stage against the stage norm (75% of orders over 8 weeks are faster).
   const ARR = '1368516781'; const OPEN = D.open || [];
-  const deals = (D.deals || []).map(d => ({...d, crT:Date.parse(d.cr), grp:d.insta ? 'insta' : !d.own ? 'client' : 'cs'}));
+  const WON = ['1368516783','1368516784','1369952597'], LOST = ['1368516785','1369952598'], PAID = '1369952597';
+  const deals = (D.deals || []).map(d => {
+    const won = WON.includes(d.st) || WON.some(x => d.ent?.[x]) && !LOST.includes(d.st);
+    return {...d, crT:Date.parse(d.cr), grp:d.insta ? 'insta' : !d.own ? 'client' : isCs(d.oid) ? 'cs' : 'other',
+      out:won ? 'won' : LOST.includes(d.st) ? 'lost' : 'open', paid:d.st === PAID || !!d.ent?.[PAID], lostBy:d.st === '1368516785' ? 'us' : d.st === '1369952598' ? 'client' : null};
+  });
   const norms = {};
   OPEN.forEach(s => { const v = deals.filter(d => d.ent?.[s] && d.ex?.[s]).map(d => Date.parse(d.ex[s]) - Date.parse(d.ent[s])).filter(x => x >= 0); norms[s] = {p75:quant(v, .75), n:v.length}; });
   deals.forEach(d => {
     d.open = OPEN.includes(d.st);
     if (d.open){ d.inStage = now - Date.parse(d.ent?.[d.st] || d.cr); d.age = now - d.crT; d.over = norms[d.st]?.p75 != null && d.inStage > norms[d.st].p75; }
-    if (d.grp === 'cs') return;
+    if (d.grp === 'cs' || d.grp === 'other') return;
     // Follow-up: an outbound call to the order's contact within an hour of creation (counted from the start of the next shift if created outside shifts).
     const deadline = nextStart(d.crT) + 3600e3;
     const arrived = d.ent?.[ARR] ? Date.parse(d.ent[ARR]) : null;
@@ -9001,7 +9029,7 @@ function monPrepare(){
   });
   const days = []; for (let ds = first; ds <= kDate(now); ds = addDays(ds, 1)) days.push(ds);
   const owners = D.owners || {};
-  return {now, calls, deals, norms, inst, byDay, days, owners, lines:[...new Set(calls.map(c => c.line).filter(Boolean))].sort(), today:kDate(now)};
+  return {now, calls, deals, norms, inst, byDay, days, owners, team, csAll, isCs, lines:[...new Set(calls.map(c => c.line).filter(Boolean))].sort(), today:kDate(now)};
 }
 
 /* filters */
@@ -9014,7 +9042,7 @@ function monRange(){
   if (MON.period === 'custom' && MON.from && MON.to) return MON.from <= MON.to ? [MON.from, MON.to] : [MON.to, MON.from];
   return [t, t];
 }
-// Grouping for charts and the matrix: days, ISO weeks (2026-W48) or months. «Авто»: days up to a month, then weeks.
+// Grouping for charts and the matrix: days, ISO weeks (2026-W48) or months. «Авто»: days up to two weeks, then weeks (fits without side scrolling).
 function isoWeek(ds){
   const d = new Date(ds + 'T00:00:00Z'); const dn = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - dn + 3);
   const y = d.getUTCFullYear(); const f = new Date(Date.UTC(y, 0, 4));
@@ -9022,7 +9050,7 @@ function isoWeek(ds){
   return y + '-W' + String(w).padStart(2, '0');
 }
 const MON_MON = ['січ','лют','бер','кві','тра','чер','лип','сер','вер','жов','лис','гру'];
-function monGran(){ const [a, b] = monRange(); return MON.gran !== 'auto' ? MON.gran : (Date.parse(b) - Date.parse(a)) / 864e5 > 31 ? 'week' : 'day'; }
+function monGran(){ const [a, b] = monRange(); return MON.gran !== 'auto' ? MON.gran : (Date.parse(b) - Date.parse(a)) / 864e5 > 14 ? 'week' : 'day'; }
 const bucketOf = (ds, g) => g === 'week' ? isoWeek(ds) : g === 'month' ? ds.slice(0, 7) : ds;
 const bucketLabel = (k, g) => g === 'week' ? k : g === 'month' ? MON_MON[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4) : dsUa(k);
 function monBuckets(){
@@ -9038,6 +9066,7 @@ function workDay(c, shift = MON.shift){
 const opName = id => { const o = MON.prep?.owners?.[id]; return o ? o.n : 'Оператор ' + id; };
 // A call belongs to a day by its shift: a night shift that started on Monday counts to Monday.
 function inSel(c, from, to, shift = MON.shift, line = MON.line, op = MON.op){
+  if (c.ext) return false;
   if (line !== 'all' && c.line !== line) return false;
   if (op !== 'all' && c.own !== op) return false;
   if (shift === 'all') return c.day >= from && c.day <= to;
@@ -9099,12 +9128,12 @@ function monHealth(){
 function viewMonitor(){
   if (!S.admin || S.offsite) return `<div class="wrap"><div class="eyebrow">Моніторинг</div><h1 class="ptitle">Моніторинг КС</h1><div class="empty">Моніторинг бачать Керівник, Адміністратор і Власник.</div></div>`;
   if (!MON.data && !MON.loading) setTimeout(() => monLoad(), 0);
-  return `<div class="wrap" style="max-width:1200px"><div id="mon">${monHtml()}</div></div>`;
+  return `<div class="wrap" style="max-width:none"><div id="mon">${monHtml()}</div></div>`;
 }
 function monHtml(){
   const head = `<div class="eyebrow">Моніторинг</div><h1 class="ptitle">Моніторинг КС</h1>
-    <p class="lead">Дзвінки і ордери з HubSpot по змінах. Час за Києвом, поруч Чикаго. Цифри по змінах, а не по людях: що відбувається з потоком і де він рветься.</p>`;
-  if (!MON.data) return head + (MON.err ? `<div class="mon-err">${esc(MON.err)} <button class="kb sm" data-mon-reload>Спробувати ще</button></div>` : `<div class="skel" aria-label="Завантаження"><i class="h"></i><i></i><i></i><i class="s"></i></div><p class="small muted">Тягну дані з HubSpot. Перше завантаження за 8 тижнів може тривати до хвилини.</p>`);
+    <p class="lead">Дзвінки і ордери КС з HubSpot: потік, пропущені, оператори, результати ордерів і скільки людей потрібно на лінії. Час за Києвом, поруч Чикаго.</p>`;
+  if (!MON.data) return head + (MON.err ? `<div class="mon-err">${esc(MON.err)} <button class="kb sm" data-mon-reload>Спробувати ще</button></div>` : `<div class="skel" aria-label="Завантаження"><i class="h"></i><i></i><i></i><i class="s"></i></div><p class="small muted">Тягну дані з HubSpot. Перше завантаження за 13 тижнів може тривати до хвилини.</p>`);
   const P = MON.prep; const D = MON.data;
   if (!MON.day || MON.day > P.today) MON.day = P.today;
   const syncT = D.syncedAt ? Date.parse(D.syncedAt) : null;
@@ -9112,7 +9141,7 @@ function monHtml(){
   let h = head;
   if (D.demo) h += `<div class="mon-info">Локальна перевірка: вигадані дані замість HubSpot.</div>`;
   if (D.error) h += `<div class="mon-err">${esc(D.error)}</div>`;
-  if (D.partial) h += `<div class="mon-info">Дотягую історію з HubSpot за 8 тижнів. Цифри доповнюються, сторінка оновиться сама.</div>`;
+  if (D.partial) h += `<div class="mon-info">Дотягую історію з HubSpot за 13 тижнів. Цифри доповнюються, сторінка оновиться сама.</div>`;
   const [rf, rt] = monRange(); const g = monGran();
   const ops = monOps();
   h += `<div class="mon-ctl"><div class="mon-bar"><span class="lbl">Період</span><div class="svcchips">${[['today','Сьогодні'],['yesterday','Вчора'],['7d','7 днів'],['28d','28 днів'],['all','13 тижнів'],['custom','Свій']].map(([k, l]) => `<button data-mon-period="${k}" class="${MON.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -9124,8 +9153,14 @@ function monHtml(){
     ${MON.shift !== 'all' || MON.op !== 'all' || MON.line !== 'all' ? '<button class="kb sm" data-mon-clear>Скинути фільтри</button>' : ''}
     <span class="mon-meta">${syncT ? `Оновлено ${hmOf(TZK, syncT)} Київ · ${hmOf(TZC, syncT)} Чикаго` : 'Ще не оновлювалось'}<button class="kb sm" data-mon-refresh ${MON.loading ? 'disabled' : ''}>${MON.loading ? 'Оновлюю…' : 'Оновити'}</button></span></div></div>
     ${MON.op !== 'all' ? `<div class="mon-info">Вибрано оператора ${esc(opName(MON.op))}: пропущені дзвінки нікому не належать, тому цифри пропущених і передзвону тут не рахуються.</div>` : ''}`;
-  h += `<div class="mon-h">${monHealth().map(x => `<div class="hc ${x.s}"><div class="t"><i class="s"></i>${esc(x.t)}</div><div class="v">${esc(x.v)}</div><div class="d">${esc(x.d)}</div>${x.note ? `<div class="d">${esc(x.note)}</div>` : ''}</div>`).join('')}</div>`;
-  h += monDynamics() + monOperators() + monMatrix() + monMissed() + monShiftTable() + monFamilies() + monOrders() + monShiftEditor();
+  if (P.csAll && MON.tab !== 'setup') h += `<div class="mon-info">Склад КС ще не задано, тому рахуються всі власники дзвінків у HubSpot. <button class="lnk" data-mon-tab="setup">Задати склад КС</button></div>`;
+  const TABS = [['overview','Огляд'],['missed','Пропущені і штат'],['ops','Оператори'],['orders','Ордери'],['setup','Налаштування']];
+  h += `<div class="mon-tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${MON.tab === k}" class="${MON.tab === k ? 'on' : ''}" data-mon-tab="${k}">${l}</button>`).join('')}</div>`;
+  if (MON.tab === 'overview') h += `<div class="mon-h">${monHealth().map(x => `<div class="hc ${x.s}"><div class="t"><i class="s"></i>${esc(x.t)}</div><div class="v">${esc(x.v)}</div><div class="d">${esc(x.d)}</div>${x.note ? `<div class="d">${esc(x.note)}</div>` : ''}</div>`).join('')}</div>` + monDynamics() + monShiftTable() + monFamilies();
+  else if (MON.tab === 'missed') h += monMissed() + monStaff() + monLoadShifts();
+  else if (MON.tab === 'ops') h += monOperators() + monMatrix();
+  else if (MON.tab === 'orders') h += monResults() + monOrders();
+  else h += monTeam() + monShiftEditor() + monErlangForm();
   return h;
 }
 
@@ -9172,7 +9207,7 @@ function monShiftTable(){
   const body = rows.map(r => { const st = monStats(P.calls.filter(c => inSel(c, from, to, r.id))); return `<tr><td><b>${esc(r.name)}</b>${r.sub ? `<div class="small muted" style="white-space:nowrap">${r.sub}</div>` : ''}</td>${cell(st)}</tr>`; }).join('');
   const tot = monStats(P.calls.filter(c => inSel(c, from, to, 'all')));
   return `<section class="mon-sec"><h2>Дзвінки по змінах</h2><p class="sub">${from === to ? dsUa(from) : dsUa(from) + '–' + dsUa(to)}. Нічна зміна рахується до дня, коли почалась. Якщо зміни перекриваються, дзвінок є в кожній з них, тому сума рядків може бути більшою за «Усього».</p>
-    <div class="tbl"><table><thead><tr><th>Зміна</th><th class="num">Вхідні</th><th class="num">Унікальні номери</th><th class="num">Прийнято</th><th class="num">Пропущено</th><th class="num">% пропущених</th><th class="num">Передзвон до 10 хв</th><th class="num">Без передзвону</th><th class="num">Маршрутизація</th><th class="num">Вихідні</th><th class="num">Медіана розмови</th><th class="num">Без кваліфікації</th></tr></thead>
+    <div class="tbl"><table><thead><tr><th>Зміна</th><th class="num">Вхідні</th><th class="num">Номерів</th><th class="num">Прийнято</th><th class="num">Пропу&shy;щено</th><th class="num">% пропу&shy;щених</th><th class="num">Передзвон ≤10 хв</th><th class="num">Без перед&shy;звону</th><th class="num">Марш&shy;рутизація</th><th class="num">Вихідні</th><th class="num">Медіана розмови</th><th class="num">Без квал.</th></tr></thead>
     <tbody>${body}<tr class="tot"><td>Усього</td>${cell(tot)}</tr></tbody></table></div></section>`;
 }
 
@@ -9198,13 +9233,13 @@ function monFamilies(){
 
 function monOps(){
   const P = MON.prep; const [a, b] = monRange(); const ids = new Set();
-  P.calls.forEach(c => { if (c.own && c.day >= a && c.day <= b) ids.add(c.own); });
-  P.deals.forEach(d => { const ds = kDate(d.crT); if (d.oid && ds >= a && ds <= b) ids.add(d.oid); });
+  P.calls.forEach(c => { if (c.own && !c.ext && c.day >= a && c.day <= b) ids.add(c.own); });
+  P.deals.forEach(d => { const ds = kDate(d.crT); if (d.oid && d.grp === 'cs' && ds >= a && ds <= b) ids.add(d.oid); });
   if (MON.op !== 'all') ids.add(MON.op);
   return [...ids].sort((x, y) => opName(x).localeCompare(opName(y), 'uk'));
 }
 // Orders an operator created: deals they own, by creation day (Insta and client orders have no owner).
-const dealsIn = (from, to, op = MON.op) => MON.prep.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to && (op === 'all' || d.oid === op); });
+const dealsIn = (from, to, op = MON.op) => MON.prep.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to && d.grp !== 'other' && (op === 'all' || d.oid === op); });
 
 // Bar chart: one or two stacks per bucket. stacks: [{name, parts:[{label, cls, vals}]}]
 function monBars(keys, g, stacks, unit = ''){
@@ -9244,17 +9279,26 @@ function monDynamics(){
     <div class="mon-two"><div><h3 class="mon-h3">Дзвінки <span class="muted small">вхідних ${sum(ans) + sum(miss)} · вихідних ${sum(outC) + sum(outN)}</span></h3>${monBars(keys, g, [{parts:[{label:'Прийняті вхідні', cls:'s-ans', vals:ans}, {label:'Пропущені', cls:'s-miss', vals:miss}]}, {parts:[{label:'Вихідні з розмовою', cls:'s-out', vals:outC}, {label:'Вихідні без відповіді', cls:'s-outn', vals:outN}]}])}</div>
     <div><h3 class="mon-h3">Створені ордери <span class="muted small">усього ${sum(dCs) + sum(dCl) + sum(dIn)}</span></h3>${monBars(keys, g, [{parts:[{label:'Створені КС', cls:'s-cs', vals:dCs}, {label:'Клієнт без власника', cls:'s-client', vals:dCl}, {label:'Insta (FR)', cls:'s-insta', vals:dIn}]}])}</div></div></section>`;
 }
+const monHours = s => !s ? '—' : (s / 3600).toFixed(1).replace('.', ',') + ' год';
+const monMS = s => s == null ? '—' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+const monMin = m => m == null ? '—' : m < 60 ? Math.round(m) + ' хв' : (m / 60).toFixed(1).replace('.', ',') + ' год';
 const OP_COLS = [
-  ['ans', 'Прийнято вхідних', s => s.ans], ['out', 'Набрано вихідних', s => s.out], ['outConn', 'З них з розмовою', s => s.outConn],
-  ['uniq2', 'Унікальних номерів', s => s.uniqAll], ['talk', 'Час розмов', s => s.talk, v => monHours(v)], ['med', 'Медіана вхідної', s => s.med, v => monDur(v != null ? Math.round(v) : null)],
-  ['deals', 'Ордерів створено', s => s.deals], ['deal', 'Дзвінків Deal', s => s.deal], ['noq', 'Без кваліфікації', s => s.noq],
+  ['ans', 'Прийнято', s => s.ans], ['out', 'Набрано', s => s.out, (v, s) => `${v}<span class="muted"> / ${s.outConn}</span>`],
+  ['uniq2', 'Номерів', s => s.uniqAll], ['talk', 'Розмови', s => s.talk, v => monHours(v)], ['med', 'Медіана', s => s.med, v => monMS(v != null ? Math.round(v) : null)],
+  ['cbN', 'Передзвонів', s => s.cbN, (v, s) => v ? `${v}<span class="muted"> · ${monMin(s.cbMed)}</span>` : '—'],
+  ['q30', 'Квал. ≤30 хв', s => s.q30, v => pctS(v)], ['qMed', 'Медіана квал.', s => s.qMed, v => monMin(v != null ? v / 60 : null)],
+  ['noq', 'Без квал.', s => s.noq], ['deals', 'Ордерів', s => s.deals],
 ];
-const monHours = s => !s ? '—' : s < 3600 ? Math.round(s / 60) + ' хв' : Math.floor(s / 3600) + ' год ' + String(Math.round(s % 3600 / 60)).padStart(2, '0') + ' хв';
 function opStats(id, a, b){
   const list = MON.prep.calls.filter(c => inSel(c, a, b, MON.shift, MON.line, id));
   const s = monStats(list);
   s.uniqAll = new Set(list.filter(c => c.st === 0).map(c => c.ph).filter(Boolean)).size;
-  s.deals = dealsIn(a, b, id).length;
+  s.deals = dealsIn(a, b, id).filter(d => d.grp === 'cs').length;
+  // Callbacks: missed calls (any line, any shift in the period) that this operator called back
+  const cbs = MON.prep.calls.filter(c => c.kind === 'miss' && !c.rep && c.cbBy === id && c.day >= a && c.day <= b && (MON.line === 'all' || c.line === MON.line));
+  s.cbN = cbs.length; s.cbMed = median(cbs.map(c => c.cbMin));
+  const lags = list.filter(c => c.qlag != null && c.q !== 'Missed Call').map(c => c.qlag);
+  s.q30 = pct(lags.filter(x => x <= 1800).length, lags.length); s.qMed = median(lags); s.qN = lags.length;
   return s;
 }
 function monOperators(){
@@ -9262,27 +9306,29 @@ function monOperators(){
   const rows = ops.map(id => ({id, s:opStats(id, a, b)}));
   const col = OP_COLS.find(c => c[0] === MON.opSort) || OP_COLS[0];
   rows.sort((x, y) => (col[2](y.s) ?? -1) - (col[2](x.s) ?? -1));
-  const tot = {}; OP_COLS.forEach(([k, , f]) => { tot[k] = rows.reduce((acc, r) => acc + (f(r.s) || 0), 0); });
-  const fmt = (c, v) => c[3] ? c[3](v) : v ?? '—';
-  return `<section class="mon-sec"><h2>Оператори</h2><p class="sub">Хто прийняв вхідний або набрав вихідний — власник дзвінка в HubSpot. Ордери — угоди, де оператор власник, за датою створення. Клік по заголовку — сортування. Бачать лише Керівник, Адміністратор і Власник.</p>
-    ${rows.length ? `<div class="tbl"><table><thead><tr><th>Оператор</th>${OP_COLS.map(c => `<th class="num sortable ${MON.opSort === c[0] ? 'on' : ''}" data-mon-sort="${c[0]}">${c[1]}</th>`).join('')}</tr></thead><tbody>
-    ${rows.map(r => `<tr><td><button class="lnk" data-mon-opset="${esc(r.id)}">${esc(opName(r.id))}</button>${MON.prep.owners[r.id]?.off ? ' <span class="chip">неактивний</span>' : ''}</td>${OP_COLS.map(c => `<td class="num">${fmt(c, c[2](r.s))}</td>`).join('')}</tr>`).join('')}
-    ${rows.length > 1 ? `<tr class="tot"><td>Усього</td>${OP_COLS.map(c => `<td class="num">${c[0] === 'med' ? '' : fmt(c, tot[c[0]])}</td>`).join('')}</tr>` : ''}</tbody></table></div>` : '<div class="empty">За цей період дзвінків з оператором немає.</div>'}</section>`;
+  const sum = k => rows.reduce((acc, r) => acc + (r.s[k] || 0), 0);
+  const fmt = (c, s) => { const v = c[2](s); return c[3] ? c[3](v, s) : v ?? '—'; };
+  const qAll = MON.prep.calls.filter(c => inSel(c, a, b) && c.qlag != null && c.q !== 'Missed Call').length;
+  return `<section class="mon-sec"><h2>Оператори</h2><p class="sub">Лише склад КС. Прийнято і набрано — дзвінки, де оператор власник у HubSpot; після «/» — вихідні з розмовою. Передзвонів — пропущені, яким він передзвонив, і медіана часу до передзвону. Швидкість кваліфікації — від кінця дзвінка до першого заповнення поля в HubSpot, норма з посібника 30 хвилин${qAll ? '' : '; історію кваліфікацій HubSpot віддає поступово, цифри з\'являться після кількох оновлень'}. Клік по заголовку — сортування, по імені — фільтр.</p>
+    ${rows.length ? `<div class="tbl mon-ops"><table><thead><tr><th>Оператор</th>${OP_COLS.map(c => `<th class="num sortable ${MON.opSort === c[0] ? 'on' : ''}" data-mon-sort="${c[0]}">${c[1]}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => `<tr><td><button class="lnk" data-mon-opset="${esc(r.id)}">${esc(opName(r.id))}</button>${MON.prep.owners[r.id]?.off ? ' <span class="chip">неактивний</span>' : ''}</td>${OP_COLS.map(c => `<td class="num">${fmt(c, r.s)}</td>`).join('')}</tr>`).join('')}
+    ${rows.length > 1 ? `<tr class="tot"><td>Усього</td><td class="num">${sum('ans')}</td><td class="num">${sum('out')}<span class="muted"> / ${sum('outConn')}</span></td><td class="num">${sum('uniqAll')}</td><td class="num">${monHours(sum('talk'))}</td><td></td><td class="num">${sum('cbN')}</td><td></td><td></td><td class="num">${sum('noq')}</td><td class="num">${sum('deals')}</td></tr>` : ''}</tbody></table></div>` : '<div class="empty">За цей період дзвінків з операторами КС немає.</div>'}</section>`;
 }
-const MX_METRIC = {ans:['Прийняті вхідні', s => s.ans], out:['Набрані вихідні', s => s.out], deals:['Створені ордери', s => s.deals], talk:['Хвилини розмов', s => Math.round(s.talk / 60)], noq:['Без кваліфікації', s => s.noq], deal:['Дзвінки Deal', s => s.deal]};
+const MX_METRIC = {ans:['Прийняті вхідні', s => s.ans], out:['Набрані вихідні', s => s.out], cb:['Передзвони', s => s.cb], deals:['Створені ордери', s => s.deals], talk:['Хвилини розмов', s => Math.round(s.talk / 60)], noq:['Без кваліфікації', s => s.noq], deal:['Дзвінки Deal', s => s.deal]};
 function monMatrix(){
   const P = MON.prep; const {g, keys} = monBuckets(); const [a, b] = monRange();
   const ops = monOps().filter(id => MON.op === 'all' || id === MON.op);
   const m = MX_METRIC[MON.mx] || MX_METRIC.ans;
   // one pass: per operator × bucket
   const cell = {}; const key = (o, k) => o + '|' + k;
-  const add = (o, k, f, v = 1) => { const c = cell[key(o, k)] || (cell[key(o, k)] = {ans:0, out:0, deals:0, talk:0, noq:0, deal:0}); c[f] += v; };
+  const add = (o, k, f, v = 1) => { const c = cell[key(o, k)] || (cell[key(o, k)] = {ans:0, out:0, cb:0, deals:0, talk:0, noq:0, deal:0}); c[f] += v; };
   P.calls.forEach(c => {
     if (!c.own || !inSel(c, a, b) || c.int) return; const k = bucketOf(workDay(c), g);
     if (c.dir === 1 && c.st === 0) add(c.own, k, 'ans'); if (c.dir === 0) add(c.own, k, 'out');
     if (c.st === 0 && c.dur > 0) add(c.own, k, 'talk', c.dur); if (c.noq) add(c.own, k, 'noq'); if (c.q === 'Deal') add(c.own, k, 'deal');
   });
-  dealsIn(a, b).forEach(d => { if (d.oid) add(d.oid, bucketOf(kDate(d.crT), g), 'deals'); });
+  dealsIn(a, b).forEach(d => { if (d.oid && d.grp === 'cs') add(d.oid, bucketOf(kDate(d.crT), g), 'deals'); });
+  P.calls.forEach(c => { if (c.kind === 'miss' && !c.rep && c.cbBy && P.isCs(c.cbBy) && c.day >= a && c.day <= b && (MON.line === 'all' || c.line === MON.line)) add(c.cbBy, bucketOf(c.day, g), 'cb'); });
   const val = (o, k) => { const c = cell[key(o, k)]; return c ? m[1](c) : 0; };
   const mx = Math.max(1, ...ops.flatMap(o => keys.map(k => val(o, k))));
   const shade = v => v ? `background:color-mix(in srgb,var(--accent) ${Math.round(8 + v / mx * 52)}%,transparent)` : '';
@@ -9338,14 +9384,178 @@ function monShiftEditor(){
   const chi = s => { if (!/^\d\d:\d\d$/.test(s.start) || !/^\d\d:\d\d$/.test(s.end)) return ''; const a = kyivMs(P.today, s.start); const b = kyivMs(s.end <= s.start ? addDays(P.today, 1) : P.today, s.end); return true ? `Чикаго ${hmOf(TZC, a)}–${hmOf(TZC, b)}${s.end <= s.start ? ' · через північ, рахується до дня початку' : ''}` : ''; };
   const vers = MON.data.shifts?.versions || [];
   const last = vers[vers.length - 1];
-  return `<details class="blk" id="mon-shifts"><summary><h2>Розклад змін</h2></summary><div class="sh-ed">
-    <p class="small muted" style="margin:0">Час за Києвом. Зміни не прив'язані до людей: хто вийшов на підмогу, той просто працює в цьому вікні. Новий розклад діє з сьогодні, минулі дні рахуються за тим, що діяв тоді.${last && last.from > '2000-01-01' ? ` Поточний розклад діє з ${dsUa(last.from)}.` : ' Зараз стоїть розклад за замовчуванням.'}</p>
+  return `<details class="blk" id="mon-shifts" open><summary><h2>Розклад змін</h2></summary><div class="sh-ed">
+    <p class="small muted" style="margin:0">Час за Києвом. Зміни не прив'язані до конкретних людей. «Людей» — скільки людей зазвичай на лінії в цю зміну: з цього рахуються навантаження і нестача людей за Erlang C. Новий розклад діє з сьогодні, минулі дні рахуються за тим, що діяв тоді.${last && last.from > '2000-01-01' ? ` Поточний розклад діє з ${dsUa(last.from)}.` : ' Зараз стоїть розклад за замовчуванням.'}</p>
     ${MON.edit.map((s, i) => `<div class="sh-row"><input class="fld" type="text" value="${esc(s.name)}" data-sh-f="name" data-sh="${i}" aria-label="Назва зміни" maxlength="40">
       <input class="fld" type="time" value="${esc(s.start)}" data-sh-f="start" data-sh="${i}" aria-label="Початок, Київ"><span class="muted">–</span><input class="fld" type="time" value="${esc(s.end)}" data-sh-f="end" data-sh="${i}" aria-label="Кінець, Київ">
       <span class="sh-days">${DOW_UA.map((d, k) => `<button type="button" class="${s.days.includes(k + 1) ? 'on' : ''}" data-sh-day="${k + 1}" data-sh="${i}" aria-pressed="${s.days.includes(k + 1)}">${d}</button>`).join('')}</span>
+      <label class="small muted">Людей <input class="fld" type="number" min="0" max="50" value="${+s.people || 0}" data-sh-f="people" data-sh="${i}" aria-label="Людей на зміні" style="width:64px"></label>
       <span class="sh-chi">${esc(chi(s))}</span><button class="kb sm" data-sh-del="${i}" ${MON.edit.length < 2 ? 'disabled' : ''}>Прибрати</button></div>`).join('')}
     <div class="row"><button class="kb sm" data-sh-add>Додати зміну</button><button class="kb sm pri" data-sh-save ${MON.saving ? 'disabled' : ''}>${MON.saving ? 'Зберігаю…' : 'Зберегти розклад'}</button><button class="kb sm" data-sh-reset>Скасувати зміни</button>${MON.msg ? `<span class="small ${/^Збережено/.test(MON.msg) ? 'muted' : ''}" style="${/^Збережено/.test(MON.msg) ? '' : 'color:var(--crit)'}">${esc(MON.msg)}</span>` : ''}</div>
   </div></details>`;
+}
+
+/* Staffing: Erlang C. From the period's inbound flow (answered + real missed) per weekday × hour and the average handle time,
+   the number of people needed on the line to answer the target share of calls within the target seconds. */
+function erlangC(N, A){ if (N <= A) return 1; let b = 1; for (let k = 1; k <= N; k++) b = A * b / (k + A * b); return N * b / (N - A * (1 - b)); }
+const erlangSL = (N, A, T, aht) => N <= 0 ? 0 : N <= A ? 0 : 1 - erlangC(N, A) * Math.exp(-(N - A) * T / aht);
+function erlangN(lam, aht, T, sl, occ){
+  const A = lam * aht / 3600; if (A <= 0) return 0;
+  let N = Math.max(1, Math.ceil(A)); while (N < 200 && (erlangSL(N, A, T, aht) < sl || A / N > occ)) N++; return N;
+}
+function plannedGrid(){
+  const g = Array.from({length:7}, () => Array(24).fill(0));
+  curShifts().forEach(s => {
+    const a = +s.start.slice(0, 2), b0 = +s.end.slice(0, 2) + (+s.end.slice(3) > 0 ? 1 : 0); const b = s.end <= s.start ? b0 + 24 : b0;
+    s.days.forEach(d => { for (let h = a; h < b; h++) g[(d - 1 + Math.floor(h / 24)) % 7][h % 24] += +s.people || 0; });
+  });
+  return g;
+}
+function monStaff(){
+  const P = MON.prep; const E = MON.data.settings?.erlang || {sl:80, sec:20, acw:60, occ:85};
+  let [a, b] = monRange(); if ((Date.parse(b) - Date.parse(a)) / 864e5 < 6) { a = addDays(P.today, -28); b = addDays(P.today, -1); }
+  const offered = Array.from({length:7}, () => Array(24).fill(0)); const durs = [];
+  P.calls.forEach(c => {
+    if (c.dir !== 1 || c.int || c.ext || c.kind === 'route' || c.rep || c.day < a || c.day > b || (MON.line !== 'all' && c.line !== MON.line)) return;
+    if (c.st === 0 || c.kind === 'miss'){ const l = tzLoc(TZK, c.t); offered[(l.getUTCDay() + 6) % 7][l.getUTCHours()]++; }
+    if (c.st === 0 && c.dur > 0) durs.push(c.dur);
+  });
+  const nDow = Array(7).fill(0); for (let ds = a; ds <= b; ds = addDays(ds, 1)) nDow[dowOf(ds) - 1]++;
+  const aht = (durs.length ? durs.reduce((x, y) => x + y, 0) / durs.length : 180) + (+E.acw || 0);
+  const plan = plannedGrid(); let short = 0, need = 0, have = 0;
+  const req = offered.map((row, d) => row.map((n, h) => { const lam = nDow[d] ? n / nDow[d] : 0; const N = erlangN(lam, aht, +E.sec, E.sl / 100, E.occ / 100); need += N; have += plan[d][h]; if (plan[d][h] < N) short++; return {lam, N}; }));
+  const chiH = h => hmOf(TZC, kyivMs(P.today, String(h).padStart(2, '0') + ':00')).slice(0, 2);
+  let grid = `<div class="hm"><span></span>${Array.from({length:24}, (_, h) => `<span class="hh">${String(h).padStart(2, '0')}</span>`).join('')}`;
+  req.forEach((row, d) => { grid += `<span class="hd">${DOW_UA[d]}</span>` + row.map((x, h) => {
+    const pl = plan[d][h]; const A = x.lam * aht / 3600; const slp = x.lam ? Math.round(erlangSL(pl, A, +E.sec, aht) * 100) : null;
+    const cls = !x.N && !pl ? '' : pl < x.N ? 'short' : pl > x.N + 1 ? 'over' : 'okc';
+    return `<span class="hc2 ${cls}" title="${DOW_UA[d]} ${String(h).padStart(2, '0')}:00 Київ (${chiH(h)}:00 Чикаго): у середньому ${x.lam.toFixed(1).replace('.', ',')} дзвінків за годину, потрібно ${x.N}, у розкладі ${pl}${slp != null ? `; з ${pl} людьми відповідь за ${E.sec} с отримають ≈${slp}%` : ''}">${x.N || ''}${pl !== x.N && (x.N || pl) ? `<sub>${pl}</sub>` : ''}</span>`; }).join(''); });
+  grid += `<span></span>${Array.from({length:24}, (_, h) => `<span class="hh muted">${chiH(h)}</span>`).join('')}</div>`;
+  return `<section class="mon-sec"><h2>Скільки людей потрібно на лінії</h2>
+    <p class="sub">Розрахунок за формулою Erlang C — стандартний метод планування контакт-центрів. Вхідні: середня кількість дзвінків (прийняті і справжні пропущені) за ${dsUa(a)}–${dsUa(b)} для кожного дня тижня і години. Середня тривалість обробки ${monMS(Math.round(aht))} (розмова ${monMS(Math.round(aht - E.acw))} + ${E.acw} с після дзвінка). Ціль: ${E.sl}% дзвінків приймаються за ${E.sec} с, зайнятість людини не вище ${E.occ}%. Велике число — скільки потрібно, мале — скільки стоїть у розкладі змін.</p>
+    <div class="row" style="margin-bottom:8px"><span class="chip ${short ? 'crit' : 'ok'}">Годин з нестачею людей: ${short} з 168</span><span class="chip">Потрібно ${need} людино-годин на тиждень</span><span class="chip">У розкладі ${have}</span><button class="lnk small" data-mon-tab="setup">Змінити ціль або розклад</button></div>
+    <div class="mon-hm">${grid}</div>
+    <div class="mon-leg"><span><i style="background:color-mix(in srgb,var(--crit) 40%,transparent)"></i>Людей менше, ніж треба</span><span><i style="background:color-mix(in srgb,var(--ok) 30%,transparent)"></i>Достатньо</span><span><i style="background:var(--surface-2)"></i>Більше, ніж треба, на 2 і більше</span></div>
+    <p class="small muted">Erlang C вважає, що клієнт чекає скільки завгодно. Насправді частина кладе трубку, тож реальна потреба трохи нижча. Для планування змін цієї точності достатньо.</p></section>`;
+}
+// Load per shift: talk time against the people planned on the shift.
+function monLoadShifts(){
+  const P = MON.prep; const [a, b] = monRange();
+  const rows = curShifts().map(sh => {
+    const inst = P.inst.filter(i => i.sid === sh.id && i.ds >= a && i.ds <= b && i.a < P.now);
+    let personH = 0; inst.forEach(i => { const v = shiftsOn(i.ds).find(x => x.id === sh.id); personH += (Math.min(i.b, P.now) - i.a) / 3600e3 * (+(v?.people) || 0); });
+    const list = P.calls.filter(c => inSel(c, a, b, sh.id, MON.line, 'all'));
+    const talk = list.filter(c => c.st === 0 && !c.int && c.dur > 0).reduce((x, c) => x + c.dur, 0) / 3600;
+    const n = list.filter(c => !c.int && (c.st === 0 || c.dir === 0)).length;
+    return {sh, inst:inst.length, personH, talk, n};
+  });
+  return `<section class="mon-sec"><h2>Навантаження змін</h2><p class="sub">Зайнятість — частка робочого часу людей на зміні, яку зайняли розмови (вхідні і вихідні). Для контакт-центрів нормою вважають 75–85%: нижче — людей більше, ніж треба, вище — люди вигорають і пропускають дзвінки. Людино-години беруться з поля «Людей» у розкладі змін.</p>
+    <div class="tbl"><table><thead><tr><th>Зміна</th><th class="num">Змін за період</th><th class="num">Людино-годин</th><th class="num">Розмови</th><th class="num">Зайнятість</th><th class="num">Дзвінків на людино-годину</th></tr></thead><tbody>
+    ${rows.map(r => { const occ = r.personH ? Math.round(r.talk / r.personH * 100) : null; return `<tr><td><b>${esc(r.sh.name)}</b> <span class="small muted">${r.sh.start}–${r.sh.end} · людей ${+r.sh.people || 0}</span></td><td class="num">${r.inst}</td><td class="num">${Math.round(r.personH)}</td><td class="num">${monHours(r.talk * 3600)}</td><td class="num">${occ == null ? '—' : `<span class="chip ${occ > 85 ? 'crit' : occ < 40 ? 'warn' : 'ok'}">${occ}%</span>`}</td><td class="num">${r.personH ? (r.n / r.personH).toFixed(1).replace('.', ',') : '—'}</td></tr>`; }).join('')}
+    </tbody></table></div></section>`;
+}
+
+/* Orders: outcomes. Done = reached Processed, Closed or Paid; cancelled = by us or by the customer; the rest are still open.
+   Rates come with a 95% Wilson interval; operators are compared with what their mix of locations would predict (indirect standardisation). */
+function wilson(k, n, z = 1.96){
+  if (!n) return [null, null]; const p = k / n; const d = 1 + z * z / n; const c = p + z * z / (2 * n); const m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  return [Math.max(0, (c - m) / d), Math.min(1, (c + m) / d)];
+}
+const ciS = (k, n) => { if (!n) return '—'; const [l, h] = wilson(k, n); return `${Math.round(k / n * 100)}%<span class="muted small"> ${Math.round(l * 100)}–${Math.round(h * 100)}</span>`; };
+const monMoney = v => v == null ? '—' : '$' + Math.round(v).toLocaleString('en-US');
+function funnelPlot(points, p0, label){
+  // x: resolved orders, y: share done; lines: 95% and 99.8% limits around the overall share
+  const W = 1000, H = 260, L = 44, B = 30, T = 10; const nMax = Math.max(10, ...points.map(p => p.n)) * 1.08;
+  const x = n => L + (W - L - 10) * n / nMax; const y = v => T + (H - T - B) * (1 - v);
+  let svg = '';
+  [0, .25, .5, .75, 1].forEach(v => { svg += `<line class="grid" x1="${L}" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`; });
+  for (let k = 0; k <= 4; k++){ const n = Math.round(nMax * k / 4); svg += `<text x="${x(n)}" y="${H - 8}" text-anchor="${k === 4 ? 'end' : k ? 'middle' : 'start'}">${n}</text>`; }
+  [[1.96, 'lim'], [3.09, 'lim2']].forEach(([z, cls]) => { ['+', '-'].forEach(sg => { let d = ''; for (let i = 1; i <= 60; i++){ const n = nMax * i / 60; const v = Math.max(0, Math.min(1, p0 + (sg === '+' ? 1 : -1) * z * Math.sqrt(p0 * (1 - p0) / n))); d += (i === 1 ? 'M' : 'L') + x(n).toFixed(1) + ' ' + y(v).toFixed(1); } svg += `<path class="${cls}" d="${d}"/>`; }); });
+  svg += `<line class="p0" x1="${L}" x2="${W - 10}" y1="${y(p0)}" y2="${y(p0)}"/>`;
+  points.forEach(p => { const v = p.k / p.n; const z = (v - p0) / Math.sqrt(p0 * (1 - p0) / p.n); const cls = z > 1.96 ? 'hi' : z < -1.96 ? 'lo' : 'mid';
+    svg += `<circle class="fp ${cls}" cx="${x(p.n)}" cy="${y(v)}" r="5"><title>${esc(p.name)}: ${p.k} з ${p.n} (${Math.round(v * 100)}%)</title></circle><text class="fpl" x="${x(p.n) + 8}" y="${y(v) + 4}">${esc(p.name.length > 18 ? p.name.slice(0, 17) + '…' : p.name)}</text>`; });
+  return `<div class="mon-chart mon-fp"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg>
+    <div class="mon-leg"><span><i style="background:var(--muted)"></i>Середнє ${Math.round(p0 * 100)}%</span><span>Пунктир — межі звичайного розкиду (95% і 99,8%)</span><span><i style="background:var(--ok)"></i>Вище за розкид</span><span><i style="background:var(--crit)"></i>Нижче</span><span>Горизонтально — кількість закритих ордерів</span></div></div>`;
+}
+function monResults(){
+  const P = MON.prep; const [a, b] = monRange();
+  const coh = dealsIn(a, b).filter(d => MON.dgrp === 'all' || d.grp === MON.dgrp);
+  const res = coh.filter(d => d.out !== 'open'); const won = res.filter(d => d.out === 'won');
+  const lostUs = coh.filter(d => d.lostBy === 'us').length, lostCl = coh.filter(d => d.lostBy === 'client').length;
+  const paid = coh.filter(d => d.paid); const rev = paid.reduce((x, d) => x + (d.amt || 0), 0);
+  const p0 = res.length ? won.length / res.length : 0;
+  // location base rates over all 13 weeks (bigger base than the period)
+  const base = {}; P.deals.filter(d => d.out !== 'open' && d.grp !== 'other').forEach(d => { const k = d.loc || '—'; const o = base[k] || (base[k] = {k:0, n:0}); o.n++; if (d.out === 'won') o.k++; });
+  const pLoc = d => { const o = base[d.loc || '—']; return o && o.n >= 10 ? o.k / o.n : p0; };
+  const G = [['all','Усі'],['cs','Створені КС'],['client','Клієнт без власника'],['insta','Insta (FR)']];
+  let h = `<section class="mon-sec"><h2>Результати ордерів</h2><p class="sub">Ордери, створені за ${dsUa(a)}–${dsUa(b)}. Виконаний — дійшов до Processed, Closed або Paid. Скасований — Cancelled By Us або Customer Cancelled. Решта ще відкриті й у частку не входять. Біля частки — 95% довірчий інтервал (метод Вілсона): що менше ордерів, то він ширший.</p>
+    <div class="svcchips" style="margin-bottom:12px">${G.map(([k, l]) => `<button data-mon-dgrp="${k}" class="${MON.dgrp === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="mon-h">
+      <div class="hc"><div class="t">Створено</div><div class="v">${coh.length}</div><div class="d">Відкритих ${coh.length - res.length}</div></div>
+      <div class="hc"><div class="t">Виконано</div><div class="v">${res.length ? Math.round(p0 * 100) + '%' : '—'}</div><div class="d">${won.length} з ${res.length} закритих${res.length ? ` · інтервал ${wilson(won.length, res.length).map(x => Math.round(x * 100)).join('–')}%` : ''}</div></div>
+      <div class="hc"><div class="t">Скасовано</div><div class="v">${lostUs + lostCl}</div><div class="d">Нами ${lostUs} · клієнтом ${lostCl}</div></div>
+      <div class="hc"><div class="t">Оплачено</div><div class="v">${monMoney(rev)}</div><div class="d">${paid.length} ордерів · середній чек ${paid.length ? monMoney(rev / paid.length) : '—'}</div></div>
+    </div>`;
+  // by operator (deal owner), compared with their location mix
+  const byOp = {}; coh.filter(d => d.grp === 'cs' && d.oid).forEach(d => { const o = byOp[d.oid] || (byOp[d.oid] = {id:d.oid, all:0, k:0, n:0, e:0, v:0, lost:0, rev:0, paidN:0}); o.all++; if (d.out !== 'open'){ o.n++; o.e += pLoc(d); o.v += pLoc(d) * (1 - pLoc(d)); if (d.out === 'won') o.k++; else o.lost++; } if (d.paid){ o.rev += d.amt || 0; o.paidN++; } });
+  const ops = Object.values(byOp).sort((x, y) => y.rev - x.rev);
+  if (MON.dgrp === 'all' || MON.dgrp === 'cs') h += `<h3 class="mon-h3">По операторах (власник угоди)</h3>
+    ${ops.length ? `<div class="tbl"><table><thead><tr><th>Оператор</th><th class="num">Ордерів</th><th class="num">Виконано</th><th class="num">Скасовано</th><th class="num">Частка виконаних, 95%</th><th class="num">Факт / очікування</th><th class="num">Оплачено</th><th class="num">Середній чек</th></tr></thead><tbody>
+    ${ops.map(o => { const r = o.e ? o.k / o.e : null; const z = o.v ? (o.k - o.e) / Math.sqrt(o.v) : 0; return `<tr><td><button class="lnk" data-mon-opset="${esc(o.id)}">${esc(opName(o.id))}</button></td><td class="num">${o.all}</td><td class="num">${o.k}</td><td class="num">${o.lost}</td><td class="num">${ciS(o.k, o.n)}</td>
+      <td class="num">${r == null ? '—' : `<span class="chip ${o.n < 15 ? '' : z > 1.96 ? 'ok' : z < -1.96 ? 'crit' : ''}" title="Очікувано ${o.e.toFixed(1)} виконаних з урахуванням локацій, факт ${o.k}">${r.toFixed(2).replace('.', ',')}</span>`}</td><td class="num">${monMoney(o.rev)}</td><td class="num">${o.paidN ? monMoney(o.rev / o.paidN) : '—'}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <p class="small muted">«Факт / очікування»: скільки ордерів оператор виконав, поділене на те, скільки виконав би середній оператор з тими самими локаціями (непряма стандартизація, як у порівнянні лікарень). 1,00 — як очікувано. Зеленим або червоним позначено лише відхилення, яке виходить за звичайний розкид (|z| > 1,96, від 15 закритих ордерів). Сирий відсоток без цієї поправки порівнює локації, а не людей.</p>
+    ${funnelPlot(ops.filter(o => o.n).map(o => ({name:opName(o.id), k:o.k, n:o.n})), p0, 'Частка виконаних ордерів по операторах')}` : '<div class="empty">За період немає ордерів, створених КС.</div>'}`;
+  // by location
+  const byLoc = {}; coh.forEach(d => { const k = d.loc || 'Не вказано'; const o = byLoc[k] || (byLoc[k] = {name:k, all:0, k:0, n:0, us:0, cl:0, rev:0, paidN:0}); o.all++; if (d.out !== 'open'){ o.n++; if (d.out === 'won') o.k++; } if (d.lostBy === 'us') o.us++; if (d.lostBy === 'client') o.cl++; if (d.paid){ o.rev += d.amt || 0; o.paidN++; } });
+  const locs = Object.values(byLoc).sort((x, y) => y.all - x.all);
+  h += `<h3 class="mon-h3">По локаціях</h3>${locs.length ? `<div class="tbl"><table><thead><tr><th>Локація</th><th class="num">Ордерів</th><th class="num">Частка виконаних, 95%</th><th class="num">Скасовано нами</th><th class="num">Скасовано клієнтом</th><th class="num">Оплачено</th><th class="num">Середній чек</th></tr></thead><tbody>
+    ${locs.map(o => `<tr><td>${esc(o.name)}</td><td class="num">${o.all}</td><td class="num">${ciS(o.k, o.n)}</td><td class="num">${o.us}</td><td class="num">${o.cl}</td><td class="num">${monMoney(o.rev)}</td><td class="num">${o.paidN ? monMoney(o.rev / o.paidN) : '—'}</td></tr>`).join('')}</tbody></table></div>
+    ${funnelPlot(locs.filter(o => o.n).map(o => ({name:o.name, k:o.k, n:o.n})), p0, 'Частка виконаних ордерів по локаціях')}` : '<div class="empty">Немає ордерів.</div>'}`;
+  // time between stages (median, hours)
+  const STG = [['Створено → Accepted', null, '1368516780'], ['Accepted → Arrived', '1368516780', '1368516781'], ['Arrived → Processed', '1368516781', '1368516783'], ['Processed → Closed', '1368516783', '1368516784'], ['Closed → Paid', '1368516784', '1369952597'], ['Створено → Paid', null, '1369952597']];
+  h += `<h3 class="mon-h3">Час між стадіями</h3><div class="tbl"><table><thead><tr><th>Етап</th><th class="num">Ордерів</th><th class="num">Медіана</th><th class="num">75% швидші за</th></tr></thead><tbody>
+    ${STG.map(([l, f, t]) => { const v = coh.map(d => { const a1 = f ? Date.parse(d.ent?.[f] || '') : d.crT; const b1 = Date.parse(d.ent?.[t] || ''); return b1 - a1; }).filter(x => x >= 0 && Number.isFinite(x)); return `<tr><td>${l}</td><td class="num">${v.length}</td><td class="num">${v.length ? fmtAge(median(v)) : '—'}</td><td class="num">${v.length ? fmtAge(quant(v, .75)) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`;
+  // cancellations and repeat customers
+  const lost = coh.filter(d => d.out === 'lost'); const why = {}; lost.forEach(d => { const k = d.why || 'Не вказано'; why[k] = (why[k] || 0) + 1; });
+  const byCo = {}; coh.forEach(d => { byCo[d.co] = (byCo[d.co] || 0) + 1; }); const rep = Object.values(byCo).filter(n => n > 1);
+  h += `<div class="mon-two2"><div><h3 class="mon-h3">Причини скасувань</h3>${lost.length ? `<div class="tbl"><table><tbody>${Object.entries(why).sort((x, y) => y[1] - x[1]).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${n}</td><td class="num">${pctS(pct(n, lost.length))}</td></tr>`).join('')}</tbody></table></div>${why['Не вказано'] ? `<p class="small muted">Причину не вказано в ${pct(why['Не вказано'], lost.length)}% скасувань: без неї не видно, чому ордери губляться.</p>` : ''}` : '<div class="empty">Скасувань немає.</div>'}</div>
+    <div><h3 class="mon-h3">Повторні клієнти</h3><div class="tbl"><table><tbody><tr><td>Компаній з ордерами</td><td class="num">${Object.keys(byCo).length}</td></tr><tr><td>З них зробили 2 і більше ордерів</td><td class="num">${rep.length} (${pctS(pct(rep.length, Object.keys(byCo).length))})</td></tr><tr><td>Частка ордерів від таких компаній</td><td class="num">${pctS(pct(rep.reduce((x, y) => x + y, 0), coh.length))}</td></tr></tbody></table></div><p class="small muted">Компанія — за назвою в угоді. Лише в межах періоду, тож на коротких періодах частка занижена.</p></div></div></section>`;
+  return h;
+}
+
+/* Settings tab: who is CS, staffing target */
+function monTeam(){
+  const P = MON.prep; const D = MON.data;
+  if (!MON.team) MON.team = new Set(D.settings?.team || []);
+  const act = {}; P.calls.forEach(c => { if (c.own) { const o = act[c.own] || (act[c.own] = {n:0, last:0}); o.n++; o.last = Math.max(o.last, c.t); } });
+  P.deals.forEach(d => { if (d.oid) { const o = act[d.oid] || (act[d.oid] = {n:0, last:0}); o.n++; o.last = Math.max(o.last, d.crT); } });
+  const ids = [...new Set([...Object.keys(act), ...MON.team])].sort((x, y) => (act[y]?.n || 0) - (act[x]?.n || 0));
+  return `<details class="blk" id="mon-team" open><summary><h2>Склад КС</h2></summary><div class="sh-ed">
+    <p class="small muted" style="margin:0">Позначте людей, які працюють у КС. Дзвінки й ордери інших власників у HubSpot (продажі, керівники, бухгалтерія) у моніторинг не потрапляють. Пропущені дзвінки рахуються завжди: вони нікому не належать. Список зберігається у вікі, а не в HubSpot. Поки він порожній, рахуються всі.</p>
+    <div class="tbl"><table><thead><tr><th style="width:40px"></th><th>Людина в HubSpot</th><th class="num">Дзвінків і ордерів за 13 тижнів</th><th class="num">Остання активність</th></tr></thead><tbody>
+    ${ids.map(id => `<tr><td><input type="checkbox" data-mon-teamid="${esc(id)}" ${MON.team.has(id) ? 'checked' : ''} aria-label="${esc(opName(id))} у КС"></td><td>${esc(opName(id))}${P.owners[id]?.off ? ' <span class="chip">неактивний у HubSpot</span>' : ''}</td><td class="num">${act[id]?.n || 0}</td><td class="num">${act[id]?.last ? dsUa(kDate(act[id].last)) : '—'}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="row"><button class="kb sm pri" data-mon-teamsave ${MON.saving ? 'disabled' : ''}>Зберегти склад КС (${MON.team.size})</button><button class="kb sm" data-mon-teamreset>Скасувати зміни</button>${MON.tmsg ? `<span class="small muted">${esc(MON.tmsg)}</span>` : ''}</div></div></details>`;
+}
+function monErlangForm(){
+  const E = MON.erl || (MON.erl = {...(MON.data.settings?.erlang || {sl:80, sec:20, acw:60, occ:85})});
+  const f = (k, l, unit, min, max) => `<label class="small">${l} <input class="fld" type="number" min="${min}" max="${max}" value="${E[k]}" data-mon-erl="${k}" style="width:80px"> ${unit}</label>`;
+  return `<details class="blk" id="mon-erl" open><summary><h2>Ціль для розрахунку людей</h2></summary><div class="sh-ed">
+    <p class="small muted" style="margin:0">Для вкладки «Пропущені і штат». Типова ціль контакт-центру: 80% дзвінків приймаються за 20 секунд. Час після дзвінка — скільки оператор у середньому дописує HubSpot після розмови, поки не готовий до наступного дзвінка.</p>
+    <div class="row">${f('sl', 'Прийняти', '%', 50, 99)}${f('sec', 'дзвінків за', 'с', 5, 300)}${f('acw', 'Час після дзвінка', 'с', 0, 1800)}${f('occ', 'Зайнятість не вище', '%', 50, 100)}</div>
+    <div class="row"><button class="kb sm pri" data-mon-erlsave>Зберегти ціль</button>${MON.emsg ? `<span class="small muted">${esc(MON.emsg)}</span>` : ''}</div></div></details>`;
+}
+async function monSaveSettings(settings, msgKey){
+  MON.saving = true; monPaint();
+  try {
+    const r = await fetch('/api/monitor', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({settings})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Сервер недоступний');
+    MON.data.settings = {team:j.settings.team || [], erlang:{sl:80, sec:20, acw:60, occ:85, ...(j.settings.erlang || {})}};
+    MON.team = null; MON.erl = null; MON.prep = monPrepare(); MON[msgKey] = 'Збережено.';
+  } catch (e) { MON[msgKey] = 'Не збережено: ' + (e.message || e); }
+  MON.saving = false; monPaint();
 }
 
 /* data and events */
@@ -9365,19 +9575,23 @@ async function monLoad(q = ''){
 }
 function monPaint(){
   const el = document.getElementById('mon'); if (!el) return;
-  const open = document.getElementById('mon-shifts')?.open; const y = window.scrollY;
+  const y = window.scrollY;
   el.innerHTML = monHtml();
-  if (open) { const d = document.getElementById('mon-shifts'); if (d) d.open = true; }
   window.scrollTo(0, y);
 }
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-mon-period],[data-mon-gran],[data-mon-mx],[data-mon-sort],[data-mon-opset],[data-mon-clear],[data-mon-day],[data-mon-refresh],[data-mon-reload],[data-sh-day],[data-sh-del],[data-sh-add],[data-sh-save],[data-sh-reset]');
+  const t = e.target.closest('[data-mon-tab],[data-mon-dgrp],[data-mon-teamsave],[data-mon-teamreset],[data-mon-erlsave],[data-mon-period],[data-mon-gran],[data-mon-mx],[data-mon-sort],[data-mon-opset],[data-mon-clear],[data-mon-day],[data-mon-refresh],[data-mon-reload],[data-sh-day],[data-sh-del],[data-sh-add],[data-sh-save],[data-sh-reset]');
   if (!t || !document.getElementById('mon')) return;
   if (t.dataset.monPeriod) { MON.period = t.dataset.monPeriod; if (MON.period === 'custom' && !MON.from) { MON.from = addDays(MON.prep.today, -13); MON.to = MON.prep.today; } return monPaint(); }
   if (t.dataset.monGran) { MON.gran = t.dataset.monGran; return monPaint(); }
+  if (t.dataset.monTab) { MON.tab = t.dataset.monTab; monPaint(); document.querySelector('.mon-tabs')?.scrollIntoView({block:'nearest'}); return; }
+  if (t.dataset.monDgrp) { MON.dgrp = t.dataset.monDgrp; return monPaint(); }
+  if (t.hasAttribute('data-mon-teamsave')) return monSaveSettings({team:[...MON.team]}, 'tmsg');
+  if (t.hasAttribute('data-mon-teamreset')) { MON.team = null; MON.tmsg = ''; return monPaint(); }
+  if (t.hasAttribute('data-mon-erlsave')) return monSaveSettings({erlang:MON.erl}, 'emsg');
   if (t.dataset.monMx) { MON.mx = t.dataset.monMx; return monPaint(); }
   if (t.dataset.monSort) { MON.opSort = t.dataset.monSort; return monPaint(); }
-  if (t.dataset.monOpset) { MON.op = t.dataset.monOpset; return monPaint(); }
+  if (t.dataset.monOpset) { MON.op = t.dataset.monOpset; if (MON.tab === 'orders') MON.tab = 'ops'; return monPaint(); }
   if (t.hasAttribute('data-mon-clear')) { MON.shift = 'all'; MON.op = 'all'; MON.line = 'all'; return monPaint(); }
   if (t.dataset.monDay != null) { const n = +t.dataset.monDay; MON.day = n === 0 ? MON.prep.today : addDays(MON.day, n); if (MON.day > MON.prep.today) MON.day = MON.prep.today; return monPaint(); }
   if (t.hasAttribute('data-mon-refresh')) return monLoad('?refresh=1');
@@ -9385,7 +9599,7 @@ document.addEventListener('click', e => {
   const i = +t.dataset.sh;
   if (t.dataset.shDay) { const s = MON.edit[i]; const d = +t.dataset.shDay; s.days = s.days.includes(d) ? s.days.filter(x => x !== d) : [...s.days, d].sort(); return monPaint(); }
   if (t.dataset.shDel != null) { MON.edit.splice(+t.dataset.shDel, 1); return monPaint(); }
-  if (t.hasAttribute('data-sh-add')) { MON.edit.push({id:'s' + Date.now().toString(36), name:'Нова зміна', start:'09:00', end:'17:00', days:[1, 2, 3, 4, 5]}); MON.msg = ''; return monPaint(); }
+  if (t.hasAttribute('data-sh-add')) { MON.edit.push({id:'s' + Date.now().toString(36), name:'Нова зміна', start:'09:00', end:'17:00', days:[1, 2, 3, 4, 5], people:1}); MON.msg = ''; return monPaint(); }
   if (t.hasAttribute('data-sh-reset')) { MON.edit = null; MON.msg = ''; return monPaint(); }
   if (t.hasAttribute('data-sh-save')) return monSaveShifts();
 });
@@ -9396,7 +9610,9 @@ document.addEventListener('change', e => {
   else if (t.matches('[data-mon-op]')) { MON.op = t.value; monPaint(); }
   else if (t.matches('[data-mon-from]')) { if (t.value) MON.from = t.value; monPaint(); }
   else if (t.matches('[data-mon-to]')) { if (t.value) MON.to = t.value; monPaint(); }
-  else if (t.matches('[data-sh-f]')) { MON.edit[+t.dataset.sh][t.dataset.shF] = t.value.trim(); MON.msg = ''; monPaint(); }
+  else if (t.matches('[data-sh-f]')) { const f = t.dataset.shF; MON.edit[+t.dataset.sh][f] = f === 'people' ? Math.max(0, Math.round(+t.value || 0)) : t.value.trim(); MON.msg = ''; monPaint(); }
+  else if (t.matches('[data-mon-teamid]')) { const id = t.dataset.monTeamid; t.checked ? MON.team.add(id) : MON.team.delete(id); MON.tmsg = ''; const b = document.querySelector('[data-mon-teamsave]'); if (b) b.textContent = `Зберегти склад КС (${MON.team.size})`; }
+  else if (t.matches('[data-mon-erl]')) { MON.erl[t.dataset.monErl] = +t.value; MON.emsg = ''; }
 });
 async function monSaveShifts(){
   const bad = MON.edit.find(s => !s.name || !/^\d\d:\d\d$/.test(s.start) || !/^\d\d:\d\d$/.test(s.end) || s.start === s.end || !s.days.length);

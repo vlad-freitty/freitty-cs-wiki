@@ -7,10 +7,13 @@ import { hsToken, sync, kv, readCalls, STALE_MS, STAGES, OPEN_STAGES, DAYS } fro
 import { mockSnapshot } from './_monitor_mock.js';
 
 const SHIFTS_DOC = 'config/monitor-shifts';
+// Who is CS (HubSpot owner ids) and the staffing model parameters. A list kept in the wiki, not in HubSpot.
+const SETTINGS_DOC = 'config/monitor-settings';
+export const DEFAULT_ERLANG = { sl: 80, sec: 20, acw: 60, occ: 85 };
 export const DEFAULT_SHIFTS = [
-  { id: 'morning', name: 'Ранкова', start: '07:00', end: '15:00', days: [1, 2, 3, 4, 5, 6, 7] },
-  { id: 'day', name: 'Денна', start: '15:00', end: '23:00', days: [1, 2, 3, 4, 5, 6, 7] },
-  { id: 'night', name: 'Нічна', start: '23:00', end: '07:00', days: [1, 2, 3, 4, 5, 6, 7] },
+  { id: 'morning', name: 'Ранкова', start: '07:00', end: '15:00', days: [1, 2, 3, 4, 5, 6, 7], people: 1 },
+  { id: 'day', name: 'Денна', start: '15:00', end: '23:00', days: [1, 2, 3, 4, 5, 6, 7], people: 2 },
+  { id: 'night', name: 'Нічна', start: '23:00', end: '07:00', days: [1, 2, 3, 4, 5, 6, 7], people: 1 },
 ];
 const kyivDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
@@ -29,7 +32,8 @@ function cleanShifts(list) {
     while (seen.has(id)) id += 'x';
     const days = [...new Set((s?.days || []).map(Number).filter((n) => n >= 1 && n <= 7))].sort();
     if (!name || !hm.test(s?.start) || !hm.test(s?.end) || s.start === s.end || !days.length) return null;
-    seen.add(id); out.push({ id, name, start: s.start, end: s.end, days });
+    const people = Math.max(0, Math.min(50, Math.round(+s.people || 0)));
+    seen.add(id); out.push({ id, name, start: s.start, end: s.end, days, people });
   }
   return out;
 }
@@ -38,7 +42,9 @@ function cleanShifts(list) {
 function pack(calls) {
   const qi = new Map(); const li = new Map();
   const idx = (m, v) => (v == null ? -1 : m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
-  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '']);
+  // qlag: seconds from the end of the call to its first qualification (-1 unknown)
+  const lag = (c) => (c.qset ? Math.max(0, Math.round((Date.parse(c.qset) - Date.parse(c.ts)) / 1000 - (c.dur || 0))) : -1);
+  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '', lag(c)]);
   return { quals: [...qi.keys()], lines: [...li.keys()], rows };
 }
 
@@ -52,6 +58,17 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       if (!sameOrigin(req)) return json(res, 403, { code: 'invalid_argument', error: 'origin' });
       const body = await readBody(req);
+      if (body.settings) {
+        const st = body.settings; const cur = (await store.get(SETTINGS_DOC).catch(() => null)) || {};
+        const next = { ...cur, by: u.id, at: new Date().toISOString() };
+        if (Array.isArray(st.team)) next.team = [...new Set(st.team.map((x) => String(x).replace(/\D/g, '')).filter(Boolean))].slice(0, 300);
+        if (st.erlang) {
+          const e = st.erlang; const n = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.max(lo, Math.min(hi, +v)) : d);
+          next.erlang = { sl: n(e.sl, 50, 99, 80), sec: n(e.sec, 5, 300, 20), acw: n(e.acw, 0, 1800, 60), occ: n(e.occ, 50, 100, 85) };
+        }
+        await store.set(SETTINGS_DOC, next);
+        return json(res, 200, { ok: true, settings: next });
+      }
       const shifts = cleanShifts(body.shifts);
       if (!shifts) return json(res, 400, { code: 'invalid_argument', error: 'Перевірте зміни: назва, початок і кінець у форматі ГГ:ХХ, хоча б один день' });
       const doc = await shiftsDoc();
@@ -64,7 +81,8 @@ export default async function handler(req, res) {
     if (req.method !== 'GET') return json(res, 405, { code: 'invalid_argument', error: 'method' });
 
     const shifts = await shiftsDoc();
-    const base = { now: new Date().toISOString(), days: DAYS, stages: STAGES, open: OPEN_STAGES, shifts, portal: '44309071' };
+    const settings = (await store.get(SETTINGS_DOC).catch(() => null)) || {};
+    const base = { now: new Date().toISOString(), days: DAYS, stages: STAGES, open: OPEN_STAGES, shifts, settings: { team: settings.team || [], erlang: { ...DEFAULT_ERLANG, ...(settings.erlang || {}) } }, portal: '44309071' };
     if (!hsToken()) {
       if (cfg.mock()) return json(res, 200, { ...base, ...mockSnapshot(), demo: true });
       return json(res, 200, { ...base, error: 'HUBSPOT_TOKEN не задано у Vercel', calls: pack([]), deals: [] });

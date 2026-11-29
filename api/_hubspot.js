@@ -49,6 +49,9 @@ async function ensure() {
       st smallint NOT NULL, q text, dur integer, line text, ph text)`);
     if (r === null) return;
     await db(`ALTER TABLE mon_calls ADD COLUMN IF NOT EXISTS own text`);
+    // qset: when the qualification was first filled in (from HubSpot property history); qchk: history already read
+    await db(`ALTER TABLE mon_calls ADD COLUMN IF NOT EXISTS qset timestamptz`);
+    await db(`ALTER TABLE mon_calls ADD COLUMN IF NOT EXISTS qchk smallint NOT NULL DEFAULT 0`);
     await db(`CREATE INDEX IF NOT EXISTS mon_calls_ts ON mon_calls (ts)`);
     await db(`CREATE TABLE IF NOT EXISTS mon_kv (k text PRIMARY KEY, v jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`);
   })();
@@ -93,9 +96,9 @@ async function upsertCalls(rows) {
 export async function readCalls() {
   await ensure();
   const since = new Date(Date.now() - DAYS * 864e5).toISOString();
-  const r = await db(`SELECT id::text AS id, ts, dir, st, q, dur, line, ph, own FROM mon_calls WHERE ts >= $1 ORDER BY ts`, [since]);
+  const r = await db(`SELECT id::text AS id, ts, dir, st, q, dur, line, ph, own, qset FROM mon_calls WHERE ts >= $1 ORDER BY ts`, [since]);
   if (r === null) return [...mem.calls.values()].filter((c) => c.ts >= since).sort((a, b) => (a.ts < b.ts ? -1 : 1));
-  return r.map((c) => ({ ...c, ts: new Date(c.ts).toISOString() }));
+  return r.map((c) => ({ ...c, ts: new Date(c.ts).toISOString(), qset: c.qset ? new Date(c.qset).toISOString() : null }));
 }
 async function pruneCalls() {
   const before = new Date(Date.now() - (DAYS + 7) * 864e5).toISOString();
@@ -161,8 +164,8 @@ async function syncCalls(deadline) {
   return { done: false, total };
 }
 
-const DEAL_PROPS = ['dealname', 'dealstage', 'createdate', 'hubspot_owner_id',
-  ...[...OPEN_STAGES, ARRIVED].map((s) => 'hs_v2_date_entered_' + s), ...OPEN_STAGES.map((s) => 'hs_v2_date_exited_' + s)];
+const DEAL_PROPS = ['dealname', 'dealstage', 'createdate', 'hubspot_owner_id', 'amount', 'location', 'cancellation_reason',
+  ...Object.keys(STAGES).map((s) => 'hs_v2_date_entered_' + s), ...OPEN_STAGES.map((s) => 'hs_v2_date_exited_' + s)];
 async function searchDeals(filters, deadline) {
   const out = []; let after = 0;
   do {
@@ -181,10 +184,12 @@ function dealInfo(o) {
   const co = (i >= 0 ? name.slice(0, i) : name).trim();
   const num = (i >= 0 ? name.slice(i + 1) : '').trim();
   const ent = {}; const ex = {};
-  // Only what the page uses: entry into the monitored stages and «Arrived», exit from the monitored stages.
-  for (const s of [...OPEN_STAGES, ARRIVED]) if (p['hs_v2_date_entered_' + s]) ent[s] = p['hs_v2_date_entered_' + s];
+  for (const s of Object.keys(STAGES)) if (p['hs_v2_date_entered_' + s]) ent[s] = p['hs_v2_date_entered_' + s];
   for (const s of OPEN_STAGES) if (p['hs_v2_date_exited_' + s]) ex[s] = p['hs_v2_date_exited_' + s];
-  return { id: String(o.id), co, num, st: p.dealstage, cr: p.createdate, own: !!p.hubspot_owner_id, oid: p.hubspot_owner_id || null, insta: /^FR/i.test(num) || p.dealstage === '1406172998', ent, ex };
+  // «TFP Stockton, CA» and «Stockton, CA» are one location
+  const loc = String(p.location || '').replace(/^TFP\s+/i, '').trim() || null;
+  return { id: String(o.id), co, num, st: p.dealstage, cr: p.createdate, own: !!p.hubspot_owner_id, oid: p.hubspot_owner_id || null,
+    insta: /^FR/i.test(num) || p.dealstage === '1406172998', ent, ex, amt: p.amount ? +p.amount : null, loc, why: (p.cancellation_reason || '').trim() || null };
 }
 const isTest = (d) => /\btest\b/i.test(d.co) || /\btest\b/i.test(d.num);
 
@@ -205,6 +210,23 @@ async function contactPhones(dealIds, known) {
     part.forEach((id) => { known[id] = [...new Set((byDeal[id] || []).flatMap((c) => phones[c] || []))]; });
   }
   return known;
+}
+
+// When was each call qualified: the first non-empty value in the property history of call_qualification.
+// Batch read with history takes 50 records; newest calls first, so the page fills from today backwards.
+async function syncQualTimes(deadline) {
+  for (let round = 0; round < 12 && Date.now() < deadline; round++) {
+    const rows = await db(`SELECT id::text AS id FROM mon_calls WHERE q IS NOT NULL AND qchk = 0 ORDER BY ts DESC LIMIT 50`, []);
+    if (rows === null || !rows.length) return;
+    const j = await hs('POST', '/crm/v3/objects/calls/batch/read', { inputs: rows.map((r) => ({ id: r.id })), properties: ['call_qualification'], propertiesWithHistory: ['call_qualification'] });
+    const set = {};
+    (j.results || []).forEach((o) => {
+      const h = (o.propertiesWithHistory?.call_qualification || []).filter((x) => String(x.value || '').trim()).map((x) => Date.parse(x.timestamp)).filter(Boolean);
+      set[o.id] = h.length ? new Date(Math.min(...h)).toISOString() : null;
+    });
+    const ids = rows.map((r) => r.id);
+    await db(`UPDATE mon_calls m SET qset = u.qset, qchk = 1 FROM unnest($1::bigint[], $2::timestamptz[]) AS u(id, qset) WHERE m.id = u.id`, [ids, ids.map((id) => set[id] || null)]);
+  }
 }
 
 // Operator names (HubSpot owners), refreshed once a day. Needs the owners read scope; without it the page shows owner ids.
@@ -248,10 +270,13 @@ export async function sync() {
   const deadline = Date.now() + BUDGET_MS;
   try {
     // Schema 2 adds the operator to each call and 13 weeks of history: fetch everything once more.
-    if (((await kv.get('schema')) || 1) < 2) { await kv.set('calls_cursor', 0); await kv.set('synced_at', null); await kv.set('schema', 2); }
+    const schema = (await kv.get('schema')) || 1;
+    if (schema < 2) { await kv.set('calls_cursor', 0); await kv.set('synced_at', null); }
+    if (schema < 3) { await kv.set('synced_at', null); await kv.set('schema', 3); } // schema 3: orders carry every stage, amount and location
     try { await syncOwners(); } catch (e) { console.error('monitor owners', e.message); await kv.set('owners_error', String(e.message).slice(0, 200)); }
     const c = await syncCalls(deadline);
     if (Date.now() < deadline) await syncDeals(deadline + 10000);
+    if (Date.now() < deadline) { try { await syncQualTimes(deadline); } catch (e) { console.error('monitor qual times', e.message); } }
     if (c.done) { await kv.set('synced_at', new Date().toISOString()); await pruneCalls(); }
     else await kv.set('partial_at', new Date().toISOString());
     return { ok: true, partial: !c.done, calls: c.total };
