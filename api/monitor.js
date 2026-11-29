@@ -3,7 +3,7 @@
 // GET  /api/monitor?refresh=1  refresh now (not more often than every 2 minutes)
 // POST /api/monitor {shifts}   save the shift schedule (Kyiv time). Past days keep the schedule that was in force then.
 import { currentUser, withAccess, store, json, readBody, sameOrigin, cfg } from './_lib.js';
-import { hsToken, sync, kv, readCalls, STALE_MS, STAGES, OPEN_STAGES, DAYS } from './_hubspot.js';
+import { hsToken, sync, kv, readCalls, qualLeft, syncQualTimes, STALE_MS, STAGES, OPEN_STAGES, DAYS } from './_hubspot.js';
 import { mockSnapshot } from './_monitor_mock.js';
 
 const SHIFTS_DOC = 'config/monitor-shifts';
@@ -88,15 +88,17 @@ export default async function handler(req, res) {
       return json(res, 200, { ...base, error: 'HUBSPOT_TOKEN не задано у Vercel', calls: pack([]), deals: [] });
     }
     const q = new URL(req.url, 'http://x').searchParams;
+    // Qualification times are read from HubSpot history in the background: the page calls ?qual=1 until nothing is left.
+    if (q.get('qual') === '1') return json(res, 200, await syncQualTimes(Date.now() + 25000));
     const syncedAt = await kv.get('synced_at');
     const age = syncedAt ? Date.now() - Date.parse(syncedAt) : Infinity;
     let status = null;
     if (age > STALE_MS || (q.get('refresh') === '1' && age > 2 * 60 * 1000) || q.get('more') === '1') status = await sync();
-    const [calls, deals, synced, lastErr, owners] = await Promise.all([readCalls(), kv.get('deals'), kv.get('synced_at'), kv.get('last_error'), kv.get('owners')]);
+    const [calls, deals, synced, lastErr, owners, qLeft, qErr, dErr] = await Promise.all([readCalls(), kv.get('deals'), kv.get('synced_at'), kv.get('last_error'), kv.get('owners'), qualLeft(), kv.get('qual_error'), kv.get('deals_error')]);
     return json(res, 200, {
       ...base, syncedAt: synced, calls: pack(calls), deals: deals || [], owners: owners || {},
       partial: !!status?.partial || !synced, busy: !!status?.busy,
-      error: status && !status.ok ? status.error : null, lastError: lastErr || null,
+      error: status && !status.ok ? status.error : null, lastError: lastErr || null, qualLeft: qLeft, qualError: qErr || null, dealsError: dErr || null,
     });
   } catch (e) {
     console.error('monitor', e);

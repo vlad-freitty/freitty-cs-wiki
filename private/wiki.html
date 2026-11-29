@@ -1446,7 +1446,7 @@ a.kb{color:var(--fg)} a.kb.pri{color:var(--accent-fg)}
 .hm .hc2.okc{background:color-mix(in srgb,var(--ok) 25%,transparent)}
 .hm .hc2.over{background:var(--surface-2);color:var(--muted)}
 .hm .hc2 sub{font-size:12px;line-height:1;color:var(--muted);margin-left:2px;vertical-align:baseline;font-weight:400}
-.mon-fp{margin:12px 0 8px}
+.mon-fp{margin:12px 0 8px;max-width:1140px}
 .mon-fp .lim{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4}
 .mon-fp .lim2{fill:none;stroke:var(--line);stroke-width:1;stroke-dasharray:2 4}
 .mon-fp .p0{stroke:var(--muted);stroke-width:1.5}
@@ -9141,7 +9141,11 @@ function monHtml(){
   let h = head;
   if (D.demo) h += `<div class="mon-info">Локальна перевірка: вигадані дані замість HubSpot.</div>`;
   if (D.error) h += `<div class="mon-err">${esc(D.error)}</div>`;
-  if (D.partial) h += `<div class="mon-info">Дотягую історію з HubSpot за 13 тижнів. Цифри доповнюються, сторінка оновиться сама.</div>`;
+  if (D.partial) h += `<div class="mon-info">Дотягую дані з HubSpot. Цифри доповнюються, сторінка оновиться сама.</div>`;
+  if (D.dealsError && !D.partial) h += `<div class="mon-info">${esc(D.dealsError.msg)}</div>`;
+  if (D.lastError && (!D.syncedAt || D.lastError.at > D.syncedAt)) h += `<div class="mon-err">Останнє оновлення з HubSpot не вдалося (${esc(dsUa(kDate(Date.parse(D.lastError.at))))} ${hmOf(TZK, Date.parse(D.lastError.at))}): ${esc(D.lastError.msg)}</div>`;
+  if (MON.qrun || D.qualLeft > 0) h += `<div class="mon-info">Підтягую з історії HubSpot, коли поставили кваліфікацію: лишилось ${D.qualLeft} дзвінків. Цифри швидкості кваліфікації з'являться, коли закінчу.</div>`;
+  if (D.qualError) h += `<div class="mon-err">Час кваліфікацій не читається з HubSpot: ${esc(D.qualError.msg)}</div>`;
   const [rf, rt] = monRange(); const g = monGran();
   const ops = monOps();
   h += `<div class="mon-ctl"><div class="mon-bar"><span class="lbl">Період</span><div class="svcchips">${[['today','Сьогодні'],['yesterday','Вчора'],['7d','7 днів'],['28d','28 днів'],['all','13 тижнів'],['custom','Свій']].map(([k, l]) => `<button data-mon-period="${k}" class="${MON.period === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -9167,7 +9171,7 @@ function monHtml(){
 function monTimeline(){
   const P = MON.prep; const ds = MON.day;
   const a = kyivMs(ds, '00:00'), b = kyivMs(addDays(ds, 1), '00:00'); const span = b - a;
-  const W = 1000, X0 = 0, top = 28, H = 120;
+  const W = chartW(), X0 = 0, top = 28, H = 120;
   const x = t => X0 + (t - a) / span * W;
   const calls = P.calls.filter(c => c.t >= a && c.t < b && (MON.line === 'all' || c.line === MON.line));
   const inst = P.inst.filter(i => i.b > a && i.a < b);
@@ -9242,8 +9246,9 @@ function monOps(){
 const dealsIn = (from, to, op = MON.op) => MON.prep.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to && d.grp !== 'other' && (op === 'all' || d.oid === op); });
 
 // Bar chart: one or two stacks per bucket. stacks: [{name, parts:[{label, cls, vals}]}]
+const chartW = () => Math.max(560, Math.min(1800, (document.getElementById('mon')?.clientWidth || 1000) - 34));
 function monBars(keys, g, stacks, unit = ''){
-  const W = 1000, H = 220, L = 40, T = 12, B = 28; const n = keys.length || 1;
+  const W = chartW(), H = 220, L = 40, T = 12, B = 28; const n = keys.length || 1;
   const tot = i => stacks.map(s => s.parts.reduce((a, p) => a + (p.vals[i] || 0), 0));
   const mx = Math.max(1, ...keys.flatMap((_, i) => tot(i)));
   const step = Math.pow(10, Math.floor(Math.log10(mx))); const top = Math.ceil(mx / step) * step || 1;
@@ -9465,15 +9470,22 @@ const ciS = (k, n) => { if (!n) return '—'; const [l, h] = wilson(k, n); retur
 const monMoney = v => v == null ? '—' : '$' + Math.round(v).toLocaleString('en-US');
 function funnelPlot(points, p0, label){
   // x: resolved orders, y: share done; lines: 95% and 99.8% limits around the overall share
-  const W = 1000, H = 260, L = 44, B = 30, T = 10; const nMax = Math.max(10, ...points.map(p => p.n)) * 1.08;
+  const W = Math.min(chartW(), 1100), H = 300, L = 44, B = 30, T = 10; const nMax = Math.max(10, ...points.map(p => p.n)) * 1.15;
   const x = n => L + (W - L - 10) * n / nMax; const y = v => T + (H - T - B) * (1 - v);
   let svg = '';
   [0, .25, .5, .75, 1].forEach(v => { svg += `<line class="grid" x1="${L}" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`; });
   for (let k = 0; k <= 4; k++){ const n = Math.round(nMax * k / 4); svg += `<text x="${x(n)}" y="${H - 8}" text-anchor="${k === 4 ? 'end' : k ? 'middle' : 'start'}">${n}</text>`; }
   [[1.96, 'lim'], [3.09, 'lim2']].forEach(([z, cls]) => { ['+', '-'].forEach(sg => { let d = ''; for (let i = 1; i <= 60; i++){ const n = nMax * i / 60; const v = Math.max(0, Math.min(1, p0 + (sg === '+' ? 1 : -1) * z * Math.sqrt(p0 * (1 - p0) / n))); d += (i === 1 ? 'M' : 'L') + x(n).toFixed(1) + ' ' + y(v).toFixed(1); } svg += `<path class="${cls}" d="${d}"/>`; }); });
   svg += `<line class="p0" x1="${L}" x2="${W - 10}" y1="${y(p0)}" y2="${y(p0)}"/>`;
-  points.forEach(p => { const v = p.k / p.n; const z = (v - p0) / Math.sqrt(p0 * (1 - p0) / p.n); const cls = z > 1.96 ? 'hi' : z < -1.96 ? 'lo' : 'mid';
-    svg += `<circle class="fp ${cls}" cx="${x(p.n)}" cy="${y(v)}" r="5"><title>${esc(p.name)}: ${p.k} з ${p.n} (${Math.round(v * 100)}%)</title></circle><text class="fpl" x="${x(p.n) + 8}" y="${y(v) + 4}">${esc(p.name.length > 18 ? p.name.slice(0, 17) + '…' : p.name)}</text>`; });
+  const placed = []; let labels = '';
+  [...points].sort((a1, b1) => b1.n - a1.n).forEach(p => { const v = p.k / p.n; const z = (v - p0) / Math.sqrt(p0 * (1 - p0) / p.n); const cls = z > 1.96 ? 'hi' : z < -1.96 ? 'lo' : 'mid';
+    const cx = x(p.n), cy = y(v); const nm = p.name.length > 22 ? p.name.slice(0, 21) + '…' : p.name; const w = nm.length * 6.6 + 4;
+    const right = cx + 8 + w < W - 10; const lx = right ? cx + 8 : cx - 8 - w;
+    let ly = cy + 4; for (const dy of [0, -14, 14, -28, 28, -42, 42]) { const t = cy + 4 + dy; if (!placed.some(b => lx < b.x + b.w && lx + w > b.x && Math.abs(t - b.y) < 13)) { ly = t; break; } }
+    placed.push({x:lx, y:ly, w});
+    svg += `<circle class="fp ${cls}" cx="${cx}" cy="${cy}" r="5"><title>${esc(p.name)}: ${p.k} з ${p.n} (${Math.round(v * 100)}%)</title></circle>`;
+    labels += `<text class="fpl" x="${lx}" y="${ly}">${esc(nm)}</text>`; });
+  svg += labels;
   return `<div class="mon-chart mon-fp"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${svg}</svg>
     <div class="mon-leg"><span><i style="background:var(--muted)"></i>Середнє ${Math.round(p0 * 100)}%</span><span>Пунктир — межі звичайного розкиду (95% і 99,8%)</span><span><i style="background:var(--ok)"></i>Вище за розкид</span><span><i style="background:var(--crit)"></i>Нижче</span><span>Горизонтально — кількість закритих ордерів</span></div></div>`;
 }
@@ -9567,12 +9579,26 @@ async function monLoad(q = ''){
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Сервер недоступний');
     MON.data = j; MON.err = null; MON.prep = monPrepare();
+    if (j.qualLeft > 0 && !MON.qrun && !MON.qfail && !j.partial) setTimeout(monQualLoop, 500);
     if (j.partial && MON.tries < 12) { MON.tries++; setTimeout(() => { MON.loading = false; monLoad('?more=1'); }, 1500); }
     else MON.tries = 0;
   } catch (e) { MON.err = 'Не вдалося завантажити моніторинг: ' + (e.message || e); }
   MON.loading = false; monPaint();
   clearTimeout(MON.timer); MON.timer = setTimeout(() => { if (parseRoute().view === 'monitor' && document.visibilityState === 'visible') monLoad(); }, 5 * 60 * 1000);
 }
+// Reads qualification times in the background, 25 s per request, then reloads the numbers.
+async function monQualLoop(){
+  if (MON.qrun) return; MON.qrun = true; let left = MON.data?.qualLeft || 0;
+  for (let i = 0; i < 40 && left > 0 && parseRoute().view === 'monitor'; i++){
+    const j = await fetch('/api/monitor?qual=1', {credentials:'same-origin'}).then(r => r.json()).catch(() => ({error:true}));
+    if (j.error || j.busy) { MON.qfail = true; break; }
+    left = j.left; if (MON.data) MON.data.qualLeft = left;
+    if (i % 4 === 3) await monLoad();
+  }
+  if (left > 0) MON.qfail = true; // try again only after the page is opened anew
+  MON.qrun = false; monLoad();
+}
+let monW = 0; window.addEventListener('resize', () => { clearTimeout(MON.rz); MON.rz = setTimeout(() => { const el = document.getElementById('mon'); if (el && el.clientWidth !== monW) { monW = el.clientWidth; monPaint(); } }, 250); });
 function monPaint(){
   const el = document.getElementById('mon'); if (!el) return;
   const y = window.scrollY;

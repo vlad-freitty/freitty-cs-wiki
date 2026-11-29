@@ -10,7 +10,7 @@ export const hsToken = () => env('HUBSPOT_TOKEN');
 const API = 'https://api.hubapi.com';
 export const DAYS = 92;                 // history kept and shown: 13 weeks (3 months)
 export const STALE_MS = 30 * 60 * 1000; // refresh when the snapshot is older than 30 minutes
-const BUDGET_MS = 40 * 1000;            // one request never syncs longer than this (Vercel limit 60 s)
+const BUDGET_MS = 45 * 1000;            // one request never syncs longer than this (Vercel limit 60 s): calls 25 s, orders to 38 s, phones to 45 s
 export const PIPELINE = '904454955';    // FREITTY Hub Orders
 // Stages before «Arrived To Hub» are monitored; after it the order belongs to the hub and payments.
 export const STAGES = {
@@ -78,6 +78,12 @@ export const kv = {
     if (r === null) { const t = mem.kv.get('lock') || 0; if (now - t < 90000) return false; mem.kv.set('lock', now); return true; }
     return r.length > 0;
   },
+  async lockQ() {
+    const r = await db(`INSERT INTO mon_kv (k, v, at) VALUES ('qlock', '1'::jsonb, now())
+      ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v, at = now() WHERE mon_kv.at < now() - interval '60 seconds' RETURNING k`, []);
+    return r === null ? true : r.length > 0;
+  },
+  async unlockQ() { await db(`DELETE FROM mon_kv WHERE k = 'qlock'`, []); },
   async unlock() {
     const r = await db(`DELETE FROM mon_kv WHERE k = 'lock'`, []);
     if (r === null) mem.kv.delete('lock');
@@ -90,7 +96,8 @@ async function upsertCalls(rows) {
   rows.forEach((c) => [c.id, c.ts, c.dir, c.st, c.q, c.dur, c.line, c.ph, c.own].forEach((v, i) => cols[i].push(v)));
   const r = await db(`INSERT INTO mon_calls (id, ts, dir, st, q, dur, line, ph, own)
     SELECT * FROM unnest($1::bigint[], $2::timestamptz[], $3::smallint[], $4::smallint[], $5::text[], $6::integer[], $7::text[], $8::text[], $9::text[])
-    ON CONFLICT (id) DO UPDATE SET ts = EXCLUDED.ts, dir = EXCLUDED.dir, st = EXCLUDED.st, q = EXCLUDED.q, dur = EXCLUDED.dur, line = EXCLUDED.line, ph = EXCLUDED.ph, own = EXCLUDED.own`, cols);
+    ON CONFLICT (id) DO UPDATE SET ts = EXCLUDED.ts, dir = EXCLUDED.dir, st = EXCLUDED.st, q = EXCLUDED.q, dur = EXCLUDED.dur, line = EXCLUDED.line, ph = EXCLUDED.ph, own = EXCLUDED.own,
+      qchk = CASE WHEN mon_calls.q IS DISTINCT FROM EXCLUDED.q THEN 0 ELSE mon_calls.qchk END`, cols);
   if (r === null) rows.forEach((c) => mem.calls.set(String(c.id), c));
 }
 export async function readCalls() {
@@ -169,7 +176,7 @@ const DEAL_PROPS = ['dealname', 'dealstage', 'createdate', 'hubspot_owner_id', '
 async function searchDeals(filters, deadline) {
   const out = []; let after = 0;
   do {
-    if (Date.now() > deadline) break;
+    if (Date.now() > deadline) { const e = new Error('orders: time limit'); e.timeout = true; throw e; }
     const j = await hs('POST', '/crm/v3/objects/deals/search', { filterGroups: [{ filters }], properties: DEAL_PROPS, limit: 200, ...(after ? { after: String(after) } : {}) });
     out.push(...(j.results || []));
     after = j.paging?.next?.after ? +j.paging.next.after : 0;
@@ -194,9 +201,10 @@ function dealInfo(o) {
 const isTest = (d) => /\btest\b/i.test(d.co) || /\btest\b/i.test(d.num);
 
 // Phones of the contacts on client-created orders (no owner, or Insta): the follow-up is an outbound call to them.
-async function contactPhones(dealIds, known) {
+async function contactPhones(dealIds, known, deadline) {
   const need = dealIds.filter((id) => !known[id]);
   for (let i = 0; i < need.length; i += 100) {
+    if (Date.now() > deadline) return false;
     const part = need.slice(i, i + 100);
     const a = await hs('POST', '/crm/v4/associations/deals/contacts/batch/read', { inputs: part.map((id) => ({ id })) });
     const byDeal = {}; const cids = new Set();
@@ -208,16 +216,25 @@ async function contactPhones(dealIds, known) {
       (c.results || []).forEach((x) => { phones[x.id] = [x.properties?.phone, x.properties?.mobilephone].map(phoneHash).filter(Boolean); });
     }
     part.forEach((id) => { known[id] = [...new Set((byDeal[id] || []).flatMap((c) => phones[c] || []))]; });
+    await kv.set('deal_phones', known); // keep progress: a request cut off by the time limit loses nothing
   }
-  return known;
+  return true;
 }
 
 // When was each call qualified: the first non-empty value in the property history of call_qualification.
 // Batch read with history takes 50 records; newest calls first, so the page fills from today backwards.
-async function syncQualTimes(deadline) {
-  for (let round = 0; round < 12 && Date.now() < deadline; round++) {
-    const rows = await db(`SELECT id::text AS id FROM mon_calls WHERE q IS NOT NULL AND qchk = 0 ORDER BY ts DESC LIMIT 50`, []);
-    if (rows === null || !rows.length) return;
+export async function qualLeft() {
+  const r = await db(`SELECT count(*)::int AS n FROM mon_calls WHERE q IS NOT NULL AND qchk = 0 AND q <> 'Missed Call'`, []);
+  return r === null ? 0 : r[0].n;
+}
+export async function syncQualTimes(deadline) {
+  await ensure();
+  if (!(await kv.lockQ())) return { busy: true };
+  try {
+  await db(`UPDATE mon_calls SET qchk = 1 WHERE qchk = 0 AND (q IS NULL OR q = 'Missed Call') AND ts < now() - interval '1 day'`, []);
+  for (let round = 0; round < 60 && Date.now() < deadline; round++) {
+    const rows = await db(`SELECT id::text AS id FROM mon_calls WHERE q IS NOT NULL AND qchk = 0 AND q <> 'Missed Call' ORDER BY ts DESC LIMIT 50`, []);
+    if (rows === null || !rows.length) break;
     const j = await hs('POST', '/crm/v3/objects/calls/batch/read', { inputs: rows.map((r) => ({ id: r.id })), properties: ['call_qualification'], propertiesWithHistory: ['call_qualification'] });
     const set = {};
     (j.results || []).forEach((o) => {
@@ -227,6 +244,13 @@ async function syncQualTimes(deadline) {
     const ids = rows.map((r) => r.id);
     await db(`UPDATE mon_calls m SET qset = u.qset, qchk = 1 FROM unnest($1::bigint[], $2::timestamptz[]) AS u(id, qset) WHERE m.id = u.id`, [ids, ids.map((id) => set[id] || null)]);
   }
+  await kv.set('qual_error', null);
+  return { left: await qualLeft() };
+  } catch (e) {
+    console.error('monitor qual times', e);
+    await kv.set('qual_error', { at: new Date().toISOString(), msg: String(e.message || e).slice(0, 300) });
+    return { error: true, left: await qualLeft().catch(() => 0) };
+  } finally { await kv.unlockQ().catch(() => {}); }
 }
 
 // Operator names (HubSpot owners), refreshed once a day. Needs the owners read scope; without it the page shows owner ids.
@@ -245,7 +269,7 @@ async function syncOwners() {
   await kv.set('owners', out); await kv.set('owners_at', new Date().toISOString());
 }
 
-async function syncDeals(deadline) {
+async function syncDeals(deadline, phonesDeadline) {
   const since = String(Date.now() - DAYS * 864e5);
   const [open, recent] = await Promise.all([
     searchDeals([{ propertyName: 'pipeline', operator: 'EQ', value: PIPELINE }, { propertyName: 'dealstage', operator: 'IN', values: OPEN_STAGES }], deadline),
@@ -254,13 +278,14 @@ async function syncDeals(deadline) {
   const byId = new Map();
   [...recent, ...open].forEach((o) => byId.set(String(o.id), dealInfo(o)));
   const deals = [...byId.values()].filter((d) => !isTest(d));
+  // Save the orders first (amounts, locations, stages), then fill in contact phones with the time that is left.
   const phones = (await kv.get('deal_phones')) || {};
   const client = deals.filter((d) => !d.own || d.insta).map((d) => d.id);
-  await contactPhones(client, phones);
-  const keep = {}; client.forEach((id) => { keep[id] = phones[id] || []; });
-  await kv.set('deal_phones', keep);
-  deals.forEach((d) => { if (keep[d.id]) d.ph = keep[d.id]; });
-  await kv.set('deals', deals);
+  const attach = () => deals.forEach((d) => { if (phones[d.id]) d.ph = phones[d.id]; });
+  attach(); await kv.set('deals', deals); await kv.set('deals_at', new Date().toISOString());
+  const done = await contactPhones(client, phones, phonesDeadline);
+  if (done) { const keep = {}; client.forEach((id) => { keep[id] = phones[id] || []; }); await kv.set('deal_phones', keep); }
+  attach(); await kv.set('deals', deals);
 }
 
 // Brings the snapshot up to date. Returns {ok, partial, error}.
@@ -274,12 +299,14 @@ export async function sync() {
     if (schema < 2) { await kv.set('calls_cursor', 0); await kv.set('synced_at', null); }
     if (schema < 3) { await kv.set('synced_at', null); await kv.set('schema', 3); } // schema 3: orders carry every stage, amount and location
     try { await syncOwners(); } catch (e) { console.error('monitor owners', e.message); await kv.set('owners_error', String(e.message).slice(0, 200)); }
-    const c = await syncCalls(deadline);
-    if (Date.now() < deadline) await syncDeals(deadline + 10000);
-    if (Date.now() < deadline) { try { await syncQualTimes(deadline); } catch (e) { console.error('monitor qual times', e.message); } }
-    if (c.done) { await kv.set('synced_at', new Date().toISOString()); await pruneCalls(); }
+    const t0 = Date.now();
+    const c = await syncCalls(t0 + 25000);
+    let dealsOk = false;
+    try { await syncDeals(t0 + 38000, deadline); dealsOk = true; await kv.set('deals_error', null); }
+    catch (e) { if (!e.timeout) throw e; await kv.set('deals_error', { at: new Date().toISOString(), msg: 'Ордери не встигли завантажитись, дотягну наступним оновленням' }); }
+    if (c.done && dealsOk) { await kv.set('synced_at', new Date().toISOString()); await pruneCalls(); await kv.set('last_error', null); }
     else await kv.set('partial_at', new Date().toISOString());
-    return { ok: true, partial: !c.done, calls: c.total };
+    return { ok: true, partial: !(c.done && dealsOk), calls: c.total };
   } catch (e) {
     console.error('monitor sync', e);
     await kv.set('last_error', { at: new Date().toISOString(), msg: String(e.message || e).slice(0, 400) });
