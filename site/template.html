@@ -722,6 +722,10 @@ a.kb{color:var(--fg)} a.kb.pri{color:var(--accent-fg)}
 .mon-dd-p{position:relative;width:min(1200px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:0 24px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .mon-dd-h{display:flex;align-items:center;justify-content:space-between;gap:16px;position:sticky;top:0;background:var(--bg);padding:16px 0 12px;z-index:1}
 .mon-dd-h h3{margin:0;font-size:18px;line-height:28px;font-weight:600}
+.mon-ph{font-family:var(--mono);font-size:12px;white-space:nowrap;user-select:all}
+.mon-copy{border:0;background:none;padding:2px 4px;margin-left:4px;color:var(--muted);cursor:pointer;border-radius:4px;vertical-align:middle;line-height:1}
+.mon-copy:hover{color:var(--accent);background:var(--surface-2)}
+.mon-copy:focus-visible{outline:2px solid var(--accent)}
 .mon-board{margin:16px 0 8px;border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;background:var(--surface)}
 .mon-board summary{cursor:pointer;font-size:14px;line-height:20px;font-weight:500}
 .mon-board[open] summary{margin-bottom:8px}
@@ -2171,7 +2175,7 @@ async function exportCsv(){
 /* ---------------- CS monitoring (#monitor): calls and orders from HubSpot, by shift ---------------- */
 // Shifts are set in Kyiv time; a shift that crosses midnight belongs to the day it starts. Everything is shown in Kyiv and Chicago.
 const TZK = 'Europe/Kyiv', TZC = 'America/Chicago';
-const MON = {data:null, prep:null, loading:false, err:null, period:'7d', from:null, to:null, gran:'auto', day:null, shift:'all', line:'all', op:'all', mx:'ans', opSort:'ans', tab:'overview', dgrp:'all', team:null, erl:null, edit:null, saving:false, msg:'', tries:0, timer:null, drills:[], drill:null};
+const MON = {data:null, prep:null, loading:false, err:null, period:'7d', from:null, to:null, gran:'auto', day:null, shift:'all', line:'all', op:'all', mx:'ans', opSort:'ans', tab:'overview', dgrp:'all', team:null, erl:null, edit:null, saving:false, msg:'', tries:0, timer:null, drills:[], drill:null, det:{c:{}, d:{}}, detAsk:new Set(), detNeed:{c:new Set(), d:new Set()}, detBusy:false};
 const MON_FAM = [
   {id:'sales', name:'Продажі першого дзвінка', q:['Deal','Channel Transfer','General Inquiry','Scout','Qualified Interrupted']},
   {id:'existing', name:'Існуючий ордер', q:['Follow Up / Update','External Driver']},
@@ -2410,7 +2414,7 @@ function viewMonitor(){
   return `<div class="wrap" style="max-width:none"><div id="mon">${monHtml()}</div></div>`;
 }
 function monHtml(){
-  MON.drills = [];
+  MON.drills = []; MON.detNeed = {c:new Set(), d:new Set()};
   const head = `<div class="eyebrow">Моніторинг</div><h1 class="ptitle">Моніторинг КС</h1>
     <p class="lead">Дзвінки і ордери КС з HubSpot: потік, пропущені, оператори, результати ордерів і скільки людей потрібно на лінії. Час за Києвом, поруч Чикаго.</p>`;
   if (!MON.data) return head + (MON.err ? `<div class="mon-err">${esc(MON.err)} <button class="kb sm" data-mon-reload>Спробувати ще</button></div>` : `<div class="skel" aria-label="Завантаження"><i class="h"></i><i></i><i></i><i class="s"></i></div><p class="small muted">Тягну дані з HubSpot. Перше завантаження за 13 тижнів може тривати до хвилини.</p>`);
@@ -2445,7 +2449,9 @@ function monHtml(){
   else if (MON.tab === 'ops') h += monOperators() + monCompany() + monMatrix();
   else if (MON.tab === 'orders') h += monResults() + monOrders();
   else h += monTeam() + monShiftEditor() + monErlangForm();
-  return h + monDrillHtml();
+  h += monDrillHtml();
+  if (MON.detNeed.c.size || MON.detNeed.d.size) setTimeout(monDetFetch, 0);
+  return h;
 }
 
 /* Drill-down: every number opens the calls or orders behind it, each with a link to HubSpot.
@@ -2471,21 +2477,74 @@ function dlAttr(title, list, kind = 'calls', extra = null){
 }
 const callRes = c => c.dir === 1 ? (c.st === 0 ? 'Прийнятий' : c.kind === 'route' ? 'Маршрутизація' : c.rep ? 'Пропущений, повторний' : c.kind === 'miss' ? 'Пропущений' : 'Не з\'єднано')
   : (c.st === 0 && c.q !== 'No Answer' ? 'З розмовою' : 'Без відповіді');
+// Number, contact and company: fetched from HubSpot for the rows on screen only, kept in this tab's memory, never stored.
+const fmtPh = raw => { const d = String(raw || '').replace(/\D/g, ''); const t = d.length === 11 && d[0] === '1' ? d.slice(1) : d; return t.length === 10 ? `+1 (${t.slice(0, 3)}) ${t.slice(3, 6)}-${t.slice(6)}` : String(raw || ''); };
+function det(kind, id){
+  if (!id) return null; const m = MON.det[kind];
+  if (id in m) return m[id];
+  if (!MON.detAsk.has(kind + id)) MON.detNeed[kind].add(id);
+  return undefined;
+}
+async function monDetFetch(){
+  if (MON.detBusy) return;
+  const c = [...MON.detNeed.c].slice(0, 500), d = [...MON.detNeed.d].slice(0, 500);
+  if (!c.length && !d.length) return;
+  c.forEach(id => MON.detAsk.add('c' + id)); d.forEach(id => MON.detAsk.add('d' + id));
+  MON.detBusy = true;
+  try {
+    const r = await fetch('/api/monitor', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({details:{calls:c, deals:d}})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'сервер недоступний');
+    c.forEach(id => { MON.det.c[id] = j.calls?.[id] || null; }); d.forEach(id => { MON.det.d[id] = j.deals?.[id] || null; });
+    if (j.coDenied) MON.detCoDenied = true; MON.detErr = null;
+  } catch (e) {
+    MON.detErr = 'Номери й контакти не підтягнулись з HubSpot: ' + (e.message || e);
+    c.forEach(id => MON.detAsk.delete('c' + id)); d.forEach(id => MON.detAsk.delete('d' + id)); // a later paint may try again
+    MON.detBusy = false; return monPaintKeep();
+  }
+  MON.detBusy = false; monPaintKeep();
+}
+// repaint without losing the scroll inside an open list
+function monPaintKeep(){ const p = document.querySelector('.mon-dd-p'); const y = p ? p.scrollTop : 0; monPaint(); const q = document.querySelector('.mon-dd-p'); if (q) q.scrollTop = y; }
+function detContact(kind, id){
+  const x = det(kind, id);
+  if (x === undefined) return '<span class="muted">…</span>';
+  if (!x) return '<span class="muted">—</span>';
+  const P = MON.data.portal;
+  const nm = x.contact ? `<a href="https://app.hubspot.com/contacts/${P}/record/0-1/${x.contact}" target="_blank" rel="noopener">${x.name ? esc(x.name) : 'Контакт без імені'}</a>`
+    : `<span class="muted">${x.callerId ? esc(x.callerId) + ' · ' : ''}без контакту</span>`;
+  const ph = x.ph ? `<div><span class="mon-ph">${esc(fmtPh(x.ph))}</span><button type="button" class="mon-copy" data-mon-copy="${esc(x.ph)}" title="Скопіювати номер" aria-label="Скопіювати номер"><i class="ph ph-copy" aria-hidden="true"></i></button></div>` : '';
+  return `<div>${nm}</div>${ph}`;
+}
+function detCompany(kind, id, fromName){
+  const x = det(kind, id);
+  if (x === undefined) return '<span class="muted">…</span>';
+  if (x && x.co) return `<a href="https://app.hubspot.com/contacts/${MON.data.portal}/record/0-2/${x.coId}" target="_blank" rel="noopener">${esc(x.co)}</a>`;
+  if (MON.detCoDenied) return '<span class="muted">Немає доступу до компаній</span>';
+  if (x && (x.contact || kind === 'd')) return `<span class="chip crit">Не прив'язана</span>${fromName ? `<div class="small muted">${esc(fromName)}</div>` : ''}`;
+  return '<span class="muted">—</span>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-mon-copy]'); if (!b) return;
+  const v = b.dataset.monCopy; const done = () => { b.innerHTML = '<i class="ph ph-check" aria-hidden="true"></i>'; b.title = 'Скопійовано'; setTimeout(() => { b.innerHTML = '<i class="ph ph-copy" aria-hidden="true"></i>'; b.title = 'Скопіювати номер'; }, 1500); };
+  if (navigator.clipboard) navigator.clipboard.writeText(v).then(done, () => {}); else { const t = document.createElement('textarea'); t.value = v; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch {} t.remove(); }
+});
 function monDrillHtml(){
   const d = MON.drill; if (!d) return '';
   const D = MON.data; const ST = D.stages || {}; const LIM = 500; const ex = d.extra;
   const list = [...d.list].sort((x, y) => (y.t ?? y.crT) - (x.t ?? x.crT));
-  const go = u => `<a href="${u}" target="_blank" rel="noopener">Відкрити в HubSpot</a>`;
+  const go = u => `<a href="${u}" target="_blank" rel="noopener" style="white-space:nowrap">Відкрити в HubSpot</a>`;
   let head, rows;
   if (d.kind === 'deals'){
-    head = `<th>Ордер</th><th>Компанія</th><th>Стадія</th><th class="num">Сума</th><th>Локація</th><th>Власник</th><th>Створено (Чикаго)</th>${ex ? `<th>${ex.name}</th>` : ''}<th></th>`;
-    rows = list.slice(0, LIM).map(x => `<tr><td>${esc(x.num || x.id)}</td><td>${esc(x.co || '')}</td><td>${esc(ST[x.st] || x.st || '')}</td><td class="num">${monMoney(x.amt)}</td><td>${esc(x.loc || '—')}</td><td>${x.oid ? esc(opName(x.oid)) : '<span class="muted">без власника</span>'}</td><td>${dsUa(x.ds)} ${hmOf(TZC, x.crT)}</td>${ex ? `<td>${ex.f(x)}</td>` : ''}<td>${go(`https://app.hubspot.com/contacts/${D.portal}/record/0-3/${x.id}`)}</td></tr>`);
+    head = `<th>Ордер · створено (Чикаго)</th><th>Контакт і номер</th><th>Компанія</th><th>Стадія</th><th class="num">Сума</th><th>Локація</th><th>Власник</th>${ex ? `<th>${ex.name}</th>` : ''}<th></th>`;
+    rows = list.slice(0, LIM).map(x => `<tr><td>${esc(x.num || x.id)}<div class="small muted">${dsUa(x.ds)} ${hmOf(TZC, x.crT)}</div></td><td>${detContact('d', x.id)}</td><td>${detCompany('d', x.id, x.co)}</td><td>${esc(ST[x.st] || x.st || '')}</td><td class="num">${monMoney(x.amt)}</td><td>${esc(x.loc || '—')}</td><td>${x.oid ? esc(opName(x.oid)) : '<span class="muted">без власника</span>'}</td>${ex ? `<td>${ex.f(x)}</td>` : ''}<td>${go(`https://app.hubspot.com/contacts/${D.portal}/record/0-3/${x.id}`)}</td></tr>`);
   } else {
-    head = `<th>Коли: Київ · Чикаго</th><th>Оператор</th><th>Напрям</th><th>Результат</th><th>Кваліфікація</th><th class="num">Тривалість</th><th>Лінія</th>${ex ? `<th>${ex.name}</th>` : ''}<th></th>`;
-    rows = list.slice(0, LIM).map(c => `<tr><td>${dsUa(c.day)} ${hmOf(TZK, c.t)}<span class="muted"> · ${hmOf(TZC, c.t)}</span></td><td>${c.own ? esc(opName(c.own)) : '<span class="muted">—</span>'}</td><td>${c.dir ? 'Вхідний' : 'Вихідний'}</td><td>${callRes(c)}</td><td>${esc(c.q || '—')}</td><td class="num">${c.dur ? monMS(c.dur) : '—'}</td><td>${esc(c.line || '—')}</td>${ex ? `<td>${ex.f(c)}</td>` : ''}<td>${c.id ? go(`https://app.hubspot.com/calls/${D.portal}/review/${c.id}`) : '<span class="muted">—</span>'}</td></tr>`);
+    head = `<th>Коли: Київ · Чикаго</th><th>Контакт і номер</th><th>Компанія</th><th>Дзвінок</th><th>Оператор</th><th>Кваліфікація</th><th>Лінія</th>${ex ? `<th>${ex.name}</th>` : ''}<th></th>`;
+    rows = list.slice(0, LIM).map(c => `<tr><td style="white-space:nowrap">${dsUa(c.day)} ${hmOf(TZK, c.t)}<span class="muted"> · ${hmOf(TZC, c.t)}</span></td><td>${detContact('c', c.id)}</td><td>${detCompany('c', c.id)}</td><td>${c.dir ? 'Вхідний' : 'Вихідний'} · ${callRes(c)}${c.dur ? `<div class="small muted">${monMS(c.dur)}</div>` : ''}</td><td>${c.own ? esc(opName(c.own)) : '<span class="muted">—</span>'}</td><td>${esc(c.q || '—')}</td><td>${esc(c.line || '—')}</td>${ex ? `<td>${ex.f(c)}</td>` : ''}<td>${c.id ? go(`https://app.hubspot.com/calls/${D.portal}/review/${c.id}`) : '<span class="muted">—</span>'}</td></tr>`);
   }
   return `<div class="mon-dd" role="dialog" aria-modal="true" aria-label="${esc(d.title)}"><div class="mon-dd-bg" data-mon-ddclose></div><div class="mon-dd-p">
     <div class="mon-dd-h"><h3>${esc(d.title)} <span class="muted">· ${list.length}</span></h3><button class="kb sm" data-mon-ddclose>Закрити</button></div>
+    ${MON.detErr ? `<div class="mon-err">${esc(MON.detErr)}</div>` : MON.detBusy ? '<p class="small muted">Підтягую номери, контакти й компанії з HubSpot…</p>' : ''}
     <div class="tbl"><table><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
     ${list.length > LIM ? `<p class="small muted">Показано ${LIM} найновіших з ${list.length}.</p>` : ''}</div></div>`;
 }
@@ -2923,13 +2982,13 @@ function monMissLists(){
     : c.cb === 'self' ? '<span class="chip">Додзвонився сам</span>' : c.cb === 'wait' ? '<span class="chip">Ще в межах 10 хв</span>' : '<span class="chip crit">Без передзвону</span>';
   const LIM = 100;
   return `<h3 class="mon-h3">Не передзвонили · ${none.length}</h3>
-    <p class="sub">Пропущені за ${dsUa(a)}${a !== b ? '–' + dsUa(b) : ''}, після яких ніхто не набрав цей номер і клієнт не додзвонився сам протягом доби. Номер відкривається в HubSpot за посиланням: у вікі номери клієнтів не зберігаються (POL-02).</p>
-    ${none.length ? `<div class="tbl"><table><thead><tr><th>Коли (Київ)</th><th>Лінія</th><th class="num">Спроб за день</th><th>Дзвінок</th></tr></thead><tbody>
-    ${none.slice(0, LIM).map(c => `<tr><td>${when(c)}</td><td>${esc(c.line || '—')}</td><td class="num">${tries(c)}</td><td>${lnk(c)}</td></tr>`).join('')}</tbody></table></div>${none.length > LIM ? `<p class="small muted">Показано ${LIM} найновіших з ${none.length}.</p>` : ''}` : '<div class="empty">Усім пропущеним за період передзвонили.</div>'}
+    <p class="sub">Пропущені за ${dsUa(a)}${a !== b ? '–' + dsUa(b) : ''}, після яких ніхто не набрав цей номер і клієнт не додзвонився сам протягом доби. Номер, контакт і компанія підтягуються з HubSpot у момент перегляду й у вікі не зберігаються (POL-02); кнопка біля номера копіює його.</p>
+    ${none.length ? `<div class="tbl"><table><thead><tr><th>Коли (Київ)</th><th>Контакт і номер</th><th>Компанія</th><th>Лінія</th><th class="num">Спроб за день</th><th>Дзвінок</th></tr></thead><tbody>
+    ${none.slice(0, LIM).map(c => `<tr><td>${when(c)}</td><td>${detContact('c', c.id)}</td><td>${detCompany('c', c.id)}</td><td>${esc(c.line || '—')}</td><td class="num">${dl(tries(c), `Пропущені з одного номера · ${dsUa(c.day)}`, c.ph ? chain[c.ph + '|' + c.day] : [c], 'calls', EX.cb)}</td><td>${lnk(c)}</td></tr>`).join('')}</tbody></table></div>${none.length > LIM ? `<p class="small muted">Показано ${LIM} найновіших з ${none.length}.</p>` : ''}` : '<div class="empty">Усім пропущеним за період передзвонили.</div>'}
     <h3 class="mon-h3">Дзвонили кілька разів за день · ${multi.length}</h3>
     <p class="sub">Номери, з яких за один день було 2 і більше пропущених. Три пропущені поспіль від одного клієнта — привід передзвонити негайно.</p>
-    ${multi.length ? `<div class="tbl"><table><thead><tr><th>Останній дзвінок (Київ)</th><th>Лінія</th><th class="num">Пропущених</th><th>Що далі</th><th>Дзвінок</th></tr></thead><tbody>
-    ${multi.slice(0, LIM).map(({l, last}) => `<tr><td>${when(last)}</td><td>${esc(last.line || '—')}</td><td class="num">${dl(l.length >= 3 ? `<span class="chip crit">${l.length}</span>` : l.length, `Пропущені з одного номера · ${dsUa(last.day)}`, l, 'calls', EX.cb)}</td><td>${outcome(last)}</td><td>${lnk(last)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Таких номерів за період немає.</div>'}
+    ${multi.length ? `<div class="tbl"><table><thead><tr><th>Останній дзвінок (Київ)</th><th>Контакт і номер</th><th>Компанія</th><th>Лінія</th><th class="num">Пропущених</th><th>Що далі</th><th>Дзвінок</th></tr></thead><tbody>
+    ${multi.slice(0, LIM).map(({l, last}) => `<tr><td>${when(last)}</td><td>${detContact('c', last.id)}</td><td>${detCompany('c', last.id)}</td><td>${esc(last.line || '—')}</td><td class="num">${dl(l.length >= 3 ? `<span class="chip crit">${l.length}</span>` : l.length, `Пропущені з одного номера · ${dsUa(last.day)}`, l, 'calls', EX.cb)}</td><td>${outcome(last)}</td><td>${lnk(last)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Таких номерів за період немає.</div>'}
     <p class="small muted">З ${dl(real.length, 'Пропущені · ' + perS(), real, 'calls', EX.cb)} пропущених клієнт сам поклав трубку до відповіді в ${dl(hung, 'Клієнт поклав трубку (Canceled) · ' + perS(), hungL, 'calls', EX.cb)} (статус Canceled), решта ${dl(real.length - hung, 'Ніхто не взяв (Missed) · ' + perS(), real.filter(c => c.st !== 2), 'calls', EX.cb)} — дзвінок ніхто не взяв (Missed). Скільки секунд дзвонило, HubSpot для пропущених не записує, тому відсікти дзвінки коротші за 25 секунд за даними HubSpot не можна.</p>`;
 }
 

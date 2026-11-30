@@ -251,6 +251,55 @@ async function assoc(from, to, ids) {
   const out = {}; (j.results || []).forEach((r) => { out[String(r.from.id)] = (r.to || []).map((t) => String(t.toObjectId)); });
   return out;
 }
+// Number, contact and company for the rows a manager opens on the page. Read live from HubSpot and returned to that
+// request only: nothing is written to the wiki database (POL-02), the page shows what HubSpot already shows.
+export async function details(callIds, dealIds) {
+  const out = { calls: {}, deals: {}, coDenied: false };
+  const chunks = (a) => { const r = []; for (let i = 0; i < a.length; i += 100) r.push(a.slice(i, i + 100)); return r; };
+  const soft = async (f) => { try { return await f(); } catch (e) { if (e.status === 403) { out.coDenied = true; return {}; } throw e; } };
+  const callC = {}; const dealC = {}; const dealCo = {};
+  for (const part of chunks(callIds)) {
+    const j = await hs('POST', '/crm/v3/objects/calls/batch/read', { properties: ['hs_call_from_number', 'hs_call_to_number', 'hs_call_direction', 'hs_call_title'], inputs: part.map((id) => ({ id })) });
+    (j.results || []).forEach((o) => {
+      const p = o.properties || {}; const inb = p.hs_call_direction !== 'OUTBOUND';
+      // Dialpad puts the caller ID in the title: «Missed call from Bharat Joshi»
+      const t = String(p.hs_call_title || '').replace(/^(missed call( with voicemail)?|incoming call|outgoing call|call)\s+(from|to|with)\s+/i, '').trim();
+      out.calls[o.id] = { ph: (inb ? p.hs_call_from_number : p.hs_call_to_number) || null, callerId: t && !/^[+\d\s().-]+$/.test(t) ? t.slice(0, 80) : null };
+    });
+    Object.assign(callC, await assoc('calls', 'contacts', part));
+  }
+  for (const part of chunks(dealIds)) {
+    Object.assign(dealC, await assoc('deals', 'contacts', part));
+    if (!out.coDenied) Object.assign(dealCo, await soft(() => assoc('deals', 'companies', part)));
+  }
+  const contactIds = [...new Set([...Object.values(callC), ...Object.values(dealC)].flat())];
+  const contacts = {}; const contactCo = {};
+  for (const part of chunks(contactIds)) {
+    const c = await hs('POST', '/crm/v3/objects/contacts/batch/read', { properties: ['firstname', 'lastname', 'phone', 'mobilephone'], inputs: part.map((id) => ({ id })) });
+    (c.results || []).forEach((x) => { const p = x.properties || {}; contacts[x.id] = { name: [p.firstname, p.lastname].map((v) => String(v || '').trim()).filter(Boolean).join(' ') || null, ph: p.phone || p.mobilephone || null }; });
+    if (!out.coDenied) Object.assign(contactCo, await soft(() => assoc('contacts', 'companies', part)));
+  }
+  const coName = {};
+  const coIds = [...new Set([...Object.values(contactCo), ...Object.values(dealCo)].flat())];
+  for (const part of chunks(coIds)) {
+    if (out.coDenied) break;
+    const c = await soft(() => hs('POST', '/crm/v3/objects/companies/batch/read', { properties: ['name'], inputs: part.map((id) => ({ id })) }));
+    (c.results || []).forEach((x) => { coName[x.id] = String(x.properties?.name || '').trim() || '(без назви)'; });
+  }
+  // several contacts on one record: the first one that has a name
+  const pick = (ids) => { const l = (ids || []).map((id) => ({ id, ...(contacts[id] || {}) })); return l.find((x) => x.name) || l[0] || null; };
+  const firstCo = (ids) => (ids || []).find((id) => coName[id]) || null;
+  for (const [id, v] of Object.entries(out.calls)) {
+    const c = pick(callC[id]); const co = c ? firstCo(contactCo[c.id]) : null;
+    Object.assign(v, { contact: c?.id || null, name: c?.name || null, ph: v.ph || c?.ph || null, co: co ? coName[co] : null, coId: co });
+  }
+  for (const id of dealIds) {
+    const c = pick(dealC[id]); const co = firstCo(dealCo[id]) || (c ? firstCo(contactCo[c.id]) : null);
+    out.deals[id] = { contact: c?.id || null, name: c?.name || null, ph: c?.ph || null, co: co ? coName[co] : null, coId: co };
+  }
+  return out;
+}
+
 async function syncCompanies(deadline) {
   if (await kv.get('co_error')) return;
   try {

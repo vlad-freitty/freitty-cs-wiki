@@ -1,6 +1,16 @@
 // Local test data for CS monitoring (npm run dev without HUBSPOT_TOKEN). Invented: no real calls, numbers or companies.
 // Shapes follow HubSpot: phantom «missed» legs a second before an answered call, callbacks, Insta orders, follow-ups.
 let cache = null;
+// Invented contacts for local tests: numbers in the fictional 555-01xx range.
+export function mockDetails(callIds, dealIds) {
+  const N = ['Daniel Okafor', 'Maria Lopez', 'Harjit Sandhu', 'Oleh Kravets', 'Aisha Rahman', 'Tomas Novak', null];
+  const C = ['NORTHLINE CARRIERS LLC', 'BLUE RIVER FREIGHT INC', 'ARC TRANSPORT LLC', null, 'KESTREL LOGISTICS LLC'];
+  const one = (id) => { const k = Number(String(id).slice(-6)) || 0; const name = N[k % N.length]; const co = C[(k >> 1) % C.length];
+    return { ph: '+1312555' + String(100 + (k % 100)).padStart(4, '0'), name, contact: k % 9 ? String(9e9 + k) : null, callerId: k % 9 ? null : 'WIRELESS CALLER', co: k % 9 ? co : null, coId: co && k % 9 ? String(7e9 + (k % 50)) : null }; };
+  const out = { calls: {}, deals: {}, coDenied: false };
+  callIds.forEach((id) => { out.calls[id] = one(id); }); dealIds.forEach((id) => { out.deals[id] = one(id); });
+  return out;
+}
 export function mockSnapshot() {
   if (cache && Date.now() - cache.at < 10 * 60 * 1000) return cache.snap;
   let seed = 20261129;

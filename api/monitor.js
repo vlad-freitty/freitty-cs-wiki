@@ -3,8 +3,8 @@
 // GET  /api/monitor?refresh=1  refresh now (not more often than every 2 minutes)
 // POST /api/monitor {shifts}   save the shift schedule (Kyiv time). Past days keep the schedule that was in force then.
 import { currentUser, withAccess, store, json, readBody, sameOrigin, cfg } from './_lib.js';
-import { hsToken, sync, kv, readCalls, qualLeft, syncQualTimes, STALE_MS, STAGES, OPEN_STAGES, DAYS } from './_hubspot.js';
-import { mockSnapshot } from './_monitor_mock.js';
+import { hsToken, sync, kv, readCalls, qualLeft, syncQualTimes, details, STALE_MS, STAGES, OPEN_STAGES, DAYS } from './_hubspot.js';
+import { mockSnapshot, mockDetails } from './_monitor_mock.js';
 
 const SHIFTS_DOC = 'config/monitor-shifts';
 // Who is CS (HubSpot owner ids) and the staffing model parameters. A list kept in the wiki, not in HubSpot.
@@ -60,6 +60,13 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       if (!sameOrigin(req)) return json(res, 403, { code: 'invalid_argument', error: 'origin' });
       const body = await readBody(req);
+      // {details:{calls, deals}}: number, contact and company for the rows on screen, read live from HubSpot (not stored)
+      if (body.details) {
+        const ids = (a) => [...new Set((Array.isArray(a) ? a : []).map((x) => String(x)).filter((x) => /^\d{1,20}$/.test(x)))].slice(0, 500);
+        const c = ids(body.details.calls); const d = ids(body.details.deals);
+        if (!hsToken()) return json(res, 200, cfg.mock() ? mockDetails(c, d) : { calls: {}, deals: {} });
+        return json(res, 200, await details(c, d));
+      }
       if (body.settings) {
         const st = body.settings; const cur = (await store.get(SETTINGS_DOC).catch(() => null)) || {};
         const next = { ...cur, by: u.id, at: new Date().toISOString() };
