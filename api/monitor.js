@@ -44,9 +44,9 @@ function pack(calls) {
   const idx = (m, v) => (v == null ? -1 : m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
   // qlag: seconds from the end of the call to its first qualification (-1 unknown)
   const lag = (c) => (c.qset ? Math.max(0, Math.round((Date.parse(c.qset) - Date.parse(c.ts)) / 1000 - (c.dur || 0))) : -1);
-  // id: only where the page links to HubSpot (missed inbound calls, calls checked for a company); co: contact bits (-1 not checked)
+  // id: HubSpot call id (every number on the page opens its calls in HubSpot); co: contact bits (-1 not checked)
   const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '', lag(c),
-    (c.dir === 1 && c.st !== 0) || c.co != null ? String(c.id) : '', c.co ?? -1]);
+    String(c.id), c.co ?? -1]);
   return { quals: [...qi.keys()], lines: [...li.keys()], rows };
 }
 

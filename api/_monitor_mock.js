@@ -85,7 +85,7 @@ export function mockSnapshot() {
   const coQ = /deal|channel|follow/i;
   const rows = calls.map((c, i) => { const chk = c.st === 0 && coQ.test(c.q || ''); const r2 = rnd();
     return [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '', c.qlag ?? -1,
-      (c.dir === 1 && c.st !== 0) || chk ? String(1.2e11 + i) : '', chk ? (r2 < .06 ? 0 : r2 < .16 ? 5 : r2 < .2 ? 3 : 7) : -1]; });
+      String(1.2e11 + i), chk ? (r2 < .06 ? 0 : r2 < .16 ? 5 : r2 < .2 ? 3 : 7) : -1]; });
   deals.forEach((d) => { d.cob = rnd() < .08 ? 0 : 2; });
   const owners = { 101: { n: 'Оператор А' }, 102: { n: 'Оператор Б' }, 103: { n: 'Оператор В' }, 104: { n: 'Оператор Г' }, 105: { n: 'Оператор Д' }, 106: { n: 'Оператор Е', off: true } };
   const snap = { syncedAt: new Date(now - 7 * 60e3).toISOString(), calls: { quals: [...qi.keys()], lines: [...li.keys()], rows }, deals, owners, partial: false };
