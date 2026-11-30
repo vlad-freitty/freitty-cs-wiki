@@ -52,6 +52,9 @@ async function ensure() {
     // qset: when the qualification was first filled in (from HubSpot property history); qchk: history already read
     await db(`ALTER TABLE mon_calls ADD COLUMN IF NOT EXISTS qset timestamptz`);
     await db(`ALTER TABLE mon_calls ADD COLUMN IF NOT EXISTS qchk smallint NOT NULL DEFAULT 0`);
+    // co: what the call's contact has in HubSpot, bits 1 contact, 2 company, 4 name (null: not checked); cochk: when checked
+    await db(`ALTER TABLE mon_calls ADD COLUMN IF NOT EXISTS co smallint`);
+    await db(`ALTER TABLE mon_calls ADD COLUMN IF NOT EXISTS cochk timestamptz`);
     await db(`CREATE INDEX IF NOT EXISTS mon_calls_ts ON mon_calls (ts)`);
     await db(`CREATE TABLE IF NOT EXISTS mon_kv (k text PRIMARY KEY, v jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`);
   })();
@@ -103,7 +106,7 @@ async function upsertCalls(rows) {
 export async function readCalls() {
   await ensure();
   const since = new Date(Date.now() - DAYS * 864e5).toISOString();
-  const r = await db(`SELECT id::text AS id, ts, dir, st, q, dur, line, ph, own, qset FROM mon_calls WHERE ts >= $1 ORDER BY ts`, [since]);
+  const r = await db(`SELECT id::text AS id, ts, dir, st, q, dur, line, ph, own, qset, co FROM mon_calls WHERE ts >= $1 ORDER BY ts`, [since]);
   if (r === null) return [...mem.calls.values()].filter((c) => c.ts >= since).sort((a, b) => (a.ts < b.ts ? -1 : 1));
   return r.map((c) => ({ ...c, ts: new Date(c.ts).toISOString(), qset: c.qset ? new Date(c.qset).toISOString() : null }));
 }
@@ -225,7 +228,62 @@ async function contactPhones(dealIds, known, deadline) {
 // Batch read with history takes 50 records; newest calls first, so the page fills from today backwards.
 export async function qualLeft() {
   const r = await db(`SELECT count(*)::int AS n FROM mon_calls WHERE q IS NOT NULL AND qchk = 0 AND q <> 'Missed Call'`, []);
-  return r === null ? 0 : r[0].n;
+  if (r === null) return 0;
+  return r[0].n + (await coLeft());
+}
+
+/* ---------------- company and name on the contact ----------------
+   Calls qualified as a deal, a channel transfer or a follow-up must sit on a contact that has a name and a company,
+   and every order must have a company. Checked in the background; links that are still missing are re-checked for a week. */
+const CO_Q = `q ~* '(deal|channel|transfer|follow|^ct$|^fu)'`;
+const CO_CALLS = `st = 0 AND ${CO_Q} AND ts >= now() - interval '${DAYS} days'
+  AND (cochk IS NULL OR (co IS DISTINCT FROM 7 AND ts > now() - interval '7 days' AND cochk < now() - interval '3 hours'))`;
+const dealCoDue = (d, m, now) => { const x = m[d.id]; if (!x) return true; return !(x[0] & 2) && now - Date.parse(d.cr) < 7 * 864e5 && now - x[1] > 3 * 3600e3; };
+async function coLeft() {
+  if (await kv.get('co_error')) return 0; // no access: nothing to wait for
+  const r = await db(`SELECT count(*)::int AS n FROM mon_calls WHERE ${CO_CALLS}`, []);
+  if (r === null) return 0;
+  const deals = (await kv.get('deals')) || []; const m = (await kv.get('deal_co')) || {}; const now = Date.now();
+  return r[0].n + deals.filter((d) => dealCoDue(d, m, now)).length;
+}
+async function assoc(from, to, ids) {
+  const j = await hs('POST', `/crm/v4/associations/${from}/${to}/batch/read`, { inputs: ids.map((id) => ({ id: String(id) })) });
+  const out = {}; (j.results || []).forEach((r) => { out[String(r.from.id)] = (r.to || []).map((t) => String(t.toObjectId)); });
+  return out;
+}
+async function syncCompanies(deadline) {
+  if (await kv.get('co_error')) return;
+  try {
+    for (let round = 0; round < 30 && Date.now() < deadline; round++) {
+      const rows = await db(`SELECT id::text AS id FROM mon_calls WHERE ${CO_CALLS} ORDER BY ts DESC LIMIT 100`, []);
+      if (rows === null || !rows.length) break;
+      const ids = rows.map((r) => r.id);
+      const cc = await assoc('calls', 'contacts', ids);
+      const cids = [...new Set(Object.values(cc).flat())];
+      const named = {}; const coOf = {};
+      for (let k = 0; k < cids.length; k += 100) {
+        const part = cids.slice(k, k + 100);
+        const c = await hs('POST', '/crm/v3/objects/contacts/batch/read', { properties: ['firstname', 'lastname'], inputs: part.map((id) => ({ id })) });
+        (c.results || []).forEach((x) => { named[x.id] = !!(String(x.properties?.firstname || '').trim() || String(x.properties?.lastname || '').trim()); });
+        Object.assign(coOf, await assoc('contacts', 'companies', part));
+      }
+      const bits = ids.map((id) => (cc[id] || []).reduce((b, c) => b | 1 | ((coOf[c] || []).length ? 2 : 0) | (named[c] ? 4 : 0), 0));
+      await db(`UPDATE mon_calls m SET co = u.co, cochk = now() FROM unnest($1::bigint[], $2::smallint[]) AS u(id, co) WHERE m.id = u.id`, [ids, bits]);
+    }
+    const deals = (await kv.get('deals')) || []; const m = (await kv.get('deal_co')) || {}; const now = Date.now();
+    const due = deals.filter((d) => dealCoDue(d, m, now)).map((d) => d.id);
+    for (let k = 0; k < due.length && Date.now() < deadline; k += 100) {
+      const part = due.slice(k, k + 100);
+      const dc = await assoc('deals', 'companies', part);
+      part.forEach((id) => { m[id] = [(dc[id] || []).length ? 2 : 0, Date.now()]; });
+      await kv.set('deal_co', m);
+    }
+    const keep = {}; deals.forEach((d) => { if (m[d.id]) keep[d.id] = m[d.id]; }); await kv.set('deal_co', keep);
+  } catch (e) {
+    // Missing scope (companies read): remember it and stop asking until the next manual refresh
+    if (e.status === 403) await kv.set('co_error', { at: new Date().toISOString(), msg: 'У токена HubSpot немає права читати компанії (crm.objects.companies.read). Додайте його в Private App і натисніть «Оновити».' });
+    else throw e;
+  }
 }
 export async function syncQualTimes(deadline) {
   await ensure();
@@ -244,6 +302,7 @@ export async function syncQualTimes(deadline) {
     const ids = rows.map((r) => r.id);
     await db(`UPDATE mon_calls m SET qset = u.qset, qchk = 1 FROM unnest($1::bigint[], $2::timestamptz[]) AS u(id, qset) WHERE m.id = u.id`, [ids, ids.map((id) => set[id] || null)]);
   }
+  await syncCompanies(deadline);
   await kv.set('qual_error', null);
   return { left: await qualLeft() };
   } catch (e) {

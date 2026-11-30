@@ -44,7 +44,9 @@ function pack(calls) {
   const idx = (m, v) => (v == null ? -1 : m.has(v) ? m.get(v) : (m.set(v, m.size), m.size - 1));
   // qlag: seconds from the end of the call to its first qualification (-1 unknown)
   const lag = (c) => (c.qset ? Math.max(0, Math.round((Date.parse(c.qset) - Date.parse(c.ts)) / 1000 - (c.dur || 0))) : -1);
-  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '', lag(c)]);
+  // id: only where the page links to HubSpot (missed inbound calls, calls checked for a company); co: contact bits (-1 not checked)
+  const rows = calls.map((c) => [Math.round(Date.parse(c.ts) / 1000), c.dir, c.st, idx(qi, c.q), c.dur ?? -1, idx(li, c.line), c.ph || '', c.own || '', lag(c),
+    (c.dir === 1 && c.st !== 0) || c.co != null ? String(c.id) : '', c.co ?? -1]);
   return { quals: [...qi.keys()], lines: [...li.keys()], rows };
 }
 
@@ -90,13 +92,15 @@ export default async function handler(req, res) {
     const q = new URL(req.url, 'http://x').searchParams;
     // Qualification times are read from HubSpot history in the background: the page calls ?qual=1 until nothing is left.
     if (q.get('qual') === '1') return json(res, 200, await syncQualTimes(Date.now() + 25000));
+    if (q.get('refresh') === '1') await kv.set('co_error', null); // a manual refresh tries the company check again (new token or scopes)
     const syncedAt = await kv.get('synced_at');
     const age = syncedAt ? Date.now() - Date.parse(syncedAt) : Infinity;
     let status = null;
     if (age > STALE_MS || (q.get('refresh') === '1' && age > 2 * 60 * 1000) || q.get('more') === '1') status = await sync();
-    const [calls, deals, synced, lastErr, owners, qLeft, qErr, dErr] = await Promise.all([readCalls(), kv.get('deals'), kv.get('synced_at'), kv.get('last_error'), kv.get('owners'), qualLeft(), kv.get('qual_error'), kv.get('deals_error')]);
+    const [calls, deals, synced, lastErr, owners, qLeft, qErr, dErr, dco, coErr] = await Promise.all([readCalls(), kv.get('deals'), kv.get('synced_at'), kv.get('last_error'), kv.get('owners'), qualLeft(), kv.get('qual_error'), kv.get('deals_error'), kv.get('deal_co'), kv.get('co_error')]);
+    const m = dco || {};
     return json(res, 200, {
-      ...base, syncedAt: synced, calls: pack(calls), deals: deals || [], owners: owners || {},
+      ...base, syncedAt: synced, calls: pack(calls), deals: (deals || []).map((d) => (m[d.id] ? { ...d, cob: m[d.id][0] } : d)), owners: owners || {}, coError: coErr || null,
       partial: !!status?.partial || !synced, busy: !!status?.busy,
       error: status && !status.ok ? status.error : null, lastError: lastErr || null, qualLeft: qLeft, qualError: qErr || null, dealsError: dErr || null,
     });

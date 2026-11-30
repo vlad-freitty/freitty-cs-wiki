@@ -1431,7 +1431,7 @@ a.kb{color:var(--fg)} a.kb.pri{color:var(--accent-fg)}
 .mon-mx td,.mon-mx th{white-space:nowrap}
 .mon-mx td:first-child{position:sticky;left:0;background:var(--surface);z-index:1}
 .mon-hm{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 16px}
-.hm{display:grid;grid-template-columns:32px repeat(24,minmax(24px,1fr));gap:2px;min-width:680px}
+.hm{display:grid;grid-template-columns:48px repeat(24,minmax(24px,1fr));gap:2px;min-width:680px}
 .hm span{font-size:12px;line-height:16px;text-align:center}
 .hm .hh{font-family:var(--mono);color:var(--muted)}
 .hm .hd{color:var(--muted);text-align:left}
@@ -1455,6 +1455,9 @@ a.kb{color:var(--fg)} a.kb.pri{color:var(--accent-fg)}
 .mon-fp .fpl{font-family:var(--font);font-size:12px;fill:var(--fg)}
 .mon-two2{display:grid;grid-template-columns:1fr;gap:16px}
 @media (min-width:1000px){.mon-two2{grid-template-columns:1fr 1fr}}
+.mon-board{margin:16px 0 8px;border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;background:var(--surface)}
+.mon-board summary{cursor:pointer;font-size:14px;line-height:20px;font-weight:500}
+.mon-board[open] summary{margin-bottom:8px}
 @media (min-width:900px){.mon-h{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:560px){.mon-meta{margin-left:0}.hc .v{font-size:24px;line-height:32px}}
 
@@ -8933,6 +8936,7 @@ function tzOff(tz, ms){
 }
 const tzLoc = (tz, ms) => new Date(ms + tzOff(tz, ms) * 60000);
 const kDate = ms => tzLoc(TZK, ms).toISOString().slice(0, 10);
+const cDate = ms => tzLoc(TZC, ms).toISOString().slice(0, 10);
 const hmOf = (tz, ms) => tzLoc(tz, ms).toISOString().slice(11, 16);
 const addDays = (ds, n) => new Date(Date.UTC(+ds.slice(0, 4), +ds.slice(5, 7) - 1, +ds.slice(8, 10)) + n * 864e5).toISOString().slice(0, 10);
 const dowOf = ds => { const d = new Date(ds + 'T00:00:00Z').getUTCDay(); return d === 0 ? 7 : d; };
@@ -8972,7 +8976,7 @@ function monPrepare(){
   const D = MON.data; if (!D) return null;
   const now = Date.parse(D.now) || Date.now();
   const quals = (D.calls?.quals || []).map(monQ); const lines = D.calls?.lines || [];
-  const calls = (D.calls?.rows || []).map(r => ({t:r[0] * 1000, dir:r[1], st:r[2], q:r[3] >= 0 ? quals[r[3]] : null, dur:r[4] >= 0 ? r[4] : null, line:r[5] >= 0 ? lines[r[5]] : null, ph:r[6] || '', own:r[7] || null, qlag:r[8] >= 0 ? r[8] : null}));
+  const calls = (D.calls?.rows || []).map(r => ({t:r[0] * 1000, dir:r[1], st:r[2], q:r[3] >= 0 ? quals[r[3]] : null, dur:r[4] >= 0 ? r[4] : null, line:r[5] >= 0 ? lines[r[5]] : null, ph:r[6] || '', own:r[7] || null, qlag:r[8] >= 0 ? r[8] : null, id:r[9] || null, co:r[10] >= 0 ? r[10] : null}));
   calls.sort((a, b) => a.t - b.t);
   const first = calls.length ? kDate(calls[0].t) : kDate(now);
   const inst = monInstances(first, addDays(kDate(now), 1));
@@ -9011,7 +9015,7 @@ function monPrepare(){
   const WON = ['1368516783','1368516784','1369952597'], LOST = ['1368516785','1369952598'], PAID = '1369952597';
   const deals = (D.deals || []).map(d => {
     const won = WON.includes(d.st) || WON.some(x => d.ent?.[x]) && !LOST.includes(d.st);
-    return {...d, crT:Date.parse(d.cr), grp:d.insta ? 'insta' : !d.own ? 'client' : isCs(d.oid) ? 'cs' : 'other',
+    return {...d, crT:Date.parse(d.cr), ds:cDate(Date.parse(d.cr)), grp:d.insta ? 'insta' : !d.own ? 'client' : isCs(d.oid) ? 'cs' : 'other',
       out:won ? 'won' : LOST.includes(d.st) ? 'lost' : 'open', paid:d.st === PAID || !!d.ent?.[PAID],
       arr:!LOST.includes(d.st) && (['1368516781','1368516782','1368516783','1368516784',PAID].includes(d.st) || !!d.ent?.['1368516781']), lostBy:d.st === '1368516785' ? 'us' : d.st === '1369952598' ? 'client' : null};
   });
@@ -9094,7 +9098,9 @@ function monStats(list){
     med:median(ans.map(c => c.dur).filter(x => x != null && x > 0)), noq:list.filter(c => c.noq).length,
     outConn:out.filter(c => c.st === 0 && c.q !== 'No Answer').length,
     talk:list.filter(c => c.st === 0 && !c.int && c.dur > 0).reduce((a, c) => a + c.dur, 0),
-    deal:list.filter(c => c.q === 'Deal').length,
+    deal:list.filter(c => c.q === 'Deal').length, ct:list.filter(c => c.q === 'Channel Transfer').length,
+    // calls qualified as Deal / Channel Transfer / Follow-up whose contact was checked: without a company (or without a contact at all)
+    coChk:list.filter(c => c.co != null).length, nco:list.filter(c => c.co != null && !(c.co & 2)).length,
   };
 }
 function fuStats(deals){
@@ -9107,10 +9113,10 @@ function fuStats(deals){
 function monHealth(){
   const P = MON.prep; const [from, to] = monRange(); const nd = P.days.filter(d => d >= from && d <= to).length || 1;
   const cur = monStats(P.calls.filter(c => inSel(c, from, to)));
-  const fu = fuStats(P.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to && (MON.op === 'all' || d.oid === MON.op); }));
+  const fu = fuStats(P.deals.filter(d => { const ds = d.ds; return ds >= from && ds <= to && (MON.op === 'all' || d.oid === MON.op); }));
   const hist = P.days.filter(d => d < P.today).slice(-56).map(ds => {
     const s = monStats(P.calls.filter(c => inSel(c, ds, ds)));
-    const f = fuStats(P.deals.filter(d => kDate(d.crT) === ds));
+    const f = fuStats(P.deals.filter(d => d.ds === ds));
     return {missRate:s.missRate, cbRate:s.cbRate, none:s.cb.none, noq:s.noq, fu:f.rate, inb:s.inb};
   }).filter(h => h.inb > 0);
   const judge = (v, key, lowerBetter) => {
@@ -9151,7 +9157,7 @@ function monHtml(){
   if (D.partial) h += `<div class="mon-info">Дотягую дані з HubSpot. Цифри доповнюються, сторінка оновиться сама.</div>`;
   if (D.dealsError && !D.partial) h += `<div class="mon-info">${esc(D.dealsError.msg)}</div>`;
   if (D.lastError && (!D.syncedAt || D.lastError.at > D.syncedAt)) h += `<div class="mon-err">Останнє оновлення з HubSpot не вдалося (${esc(dsUa(kDate(Date.parse(D.lastError.at))))} ${hmOf(TZK, Date.parse(D.lastError.at))}): ${esc(D.lastError.msg)}</div>`;
-  if (MON.qrun || D.qualLeft > 0) h += `<div class="mon-info">Підтягую з історії HubSpot, коли поставили кваліфікацію: лишилось ${D.qualLeft} дзвінків. Цифри швидкості кваліфікації з'являться, коли закінчу.</div>`;
+  if (MON.qrun || D.qualLeft > 0) h += `<div class="mon-info">Дотягую з HubSpot час кваліфікацій і чи прив'язані до контактів компанія та ім'я: лишилось ${D.qualLeft} записів. Цифри доповнюються самі.</div>`;
   if (D.qualError) h += `<div class="mon-err">Час кваліфікацій не читається з HubSpot: ${esc(D.qualError.msg)}</div>`;
   const [rf, rt] = monRange(); const g = monGran();
   const ops = monOps();
@@ -9169,7 +9175,7 @@ function monHtml(){
   h += `<div class="mon-tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${MON.tab === k}" class="${MON.tab === k ? 'on' : ''}" data-mon-tab="${k}">${l}</button>`).join('')}</div>`;
   if (MON.tab === 'overview') h += `<div class="mon-h">${monHealth().map(x => `<div class="hc ${x.s}"><div class="t"><i class="s"></i>${esc(x.t)}</div><div class="v">${esc(x.v)}</div><div class="d">${esc(x.d)}</div>${x.note ? `<div class="d">${esc(x.note)}</div>` : ''}</div>`).join('')}</div>` + monDynamics() + monShiftTable() + monFamilies();
   else if (MON.tab === 'missed') h += monMissed() + monStaff() + monLoadShifts();
-  else if (MON.tab === 'ops') h += monOperators() + monMatrix();
+  else if (MON.tab === 'ops') h += monOperators() + monCompany() + monMatrix();
   else if (MON.tab === 'orders') h += monResults() + monOrders();
   else h += monTeam() + monShiftEditor() + monErlangForm();
   return h;
@@ -9189,7 +9195,7 @@ function monTimeline(){
   calls.forEach(c => { if (c.dir === 1 && c.st === 0 && !c.int) per[Math.min(hrs - 1, Math.floor((c.t - a) / 3600e3))]++; });
   const mx = Math.max(4, ...per);
   per.forEach((n, i) => { if (!n) return; const hh = n / mx * (H - 44); svg += `<rect class="hb" x="${x(a + i * 3600e3) + 2}" y="${top + H - hh}" width="${W / hrs - 4}" height="${hh}" rx="2"><title>${hmOf(TZK, a + i * 3600e3)}: ${n} прийнятих вхідних</title></rect>`; });
-  for (let i = 0; i <= hrs; i += 3){ const t = a + i * 3600e3; const xx = Math.min(W - 1, x(t)); const ta = i >= hrs ? ' text-anchor="end"' : ''; const tx = i >= hrs ? W - 2 : xx + 2; svg += `<line class="grid" x1="${xx}" x2="${xx}" y1="${top}" y2="${top + H}"/><text x="${tx}" y="${top - 8}"${ta}>${hmOf(TZK, t)}</text><text x="${tx}" y="${top + H + 16}"${ta}>${hmOf(TZC, t)}</text>`; }
+  for (let i = 0; i <= hrs; i += 3){ const t = a + i * 3600e3; const xx = Math.min(W - 1, x(t)); const ta = i >= hrs ? ' text-anchor="end"' : ''; const tx = i >= hrs ? W - 2 : xx + 2; svg += `<line class="grid" x1="${xx}" x2="${xx}" y1="${top}" y2="${top + H}"/><text x="${tx}" y="${top - 8}"${ta}>${i === 0 ? 'Київ ' : ''}${hmOf(TZK, t)}</text><text x="${tx}" y="${top + H + 16}"${ta}>${i === 0 ? 'Чикаго ' : ''}${hmOf(TZC, t)}</text>`; }
   if (P.now >= a && P.now < b) svg += `<line class="now" x1="${x(P.now)}" x2="${x(P.now)}" y1="${top}" y2="${top + H}"/>`;
   const miss = calls.filter(c => c.kind === 'miss');
   const lanes = []; // stack dots that would overlap
@@ -9245,12 +9251,13 @@ function monFamilies(){
 function monOps(){
   const P = MON.prep; const [a, b] = monRange(); const ids = new Set();
   P.calls.forEach(c => { if (c.own && !c.ext && c.day >= a && c.day <= b) ids.add(c.own); });
-  P.deals.forEach(d => { const ds = kDate(d.crT); if (d.oid && d.grp === 'cs' && ds >= a && ds <= b) ids.add(d.oid); });
+  P.deals.forEach(d => { const ds = d.ds; if (d.oid && d.grp === 'cs' && ds >= a && ds <= b) ids.add(d.oid); });
   if (MON.op !== 'all') ids.add(MON.op);
   return [...ids].sort((x, y) => opName(x).localeCompare(opName(y), 'uk'));
 }
 // Orders an operator created: deals they own, by creation day (Insta and client orders have no owner).
-const dealsIn = (from, to, op = MON.op) => MON.prep.deals.filter(d => { const ds = kDate(d.crT); return ds >= from && ds <= to && d.grp !== 'other' && (op === 'all' || d.oid === op); });
+// all = true: the whole pipeline (orders of people outside CS too), as on the HubSpot board
+const dealsIn = (from, to, op = MON.op, all = false) => MON.prep.deals.filter(d => d.ds >= from && d.ds <= to && (all || d.grp !== 'other') && (op === 'all' || d.oid === op));
 
 // Bar chart: one or two stacks per bucket. stacks: [{name, parts:[{label, cls, vals}]}]
 const chartW = () => Math.max(560, Math.min(1800, (document.getElementById('mon')?.clientWidth || 1000) - 34));
@@ -9285,7 +9292,7 @@ function monDynamics(){
     else if (c.dir === 1 && c.kind === 'miss' && !c.rep) miss[i]++;
     else if (c.dir === 0) { if (c.st === 0 && c.q !== 'No Answer') outC[i]++; else outN[i]++; }
   });
-  dealsIn(a, b).forEach(d => { const i = idx.get(bucketOf(kDate(d.crT), g)); if (i == null) return; (d.grp === 'cs' ? dCs : d.grp === 'insta' ? dIn : dCl)[i]++; });
+  dealsIn(a, b).forEach(d => { const i = idx.get(bucketOf(d.ds, g)); if (i == null) return; (d.grp === 'cs' ? dCs : d.grp === 'insta' ? dIn : dCl)[i]++; });
   const sum = v => v.reduce((x, y) => x + y, 0);
   return `<section class="mon-sec"><h2>Динаміка</h2><p class="sub">${g === 'week' ? 'По ISO-тижнях (понеділок–неділя за Києвом).' : g === 'month' ? 'По місяцях.' : 'По днях.'} Перший і останній стовпчик можуть бути неповними. Наведіть на стовпчик, щоб побачити число.</p>
     <div class="mon-two"><div><h3 class="mon-h3">Дзвінки <span class="muted small">вхідних ${sum(ans) + sum(miss)} · вихідних ${sum(outC) + sum(outN)}</span></h3>${monBars(keys, g, [{parts:[{label:'Прийняті вхідні', cls:'s-ans', vals:ans}, {label:'Пропущені', cls:'s-miss', vals:miss}]}, {parts:[{label:'Вихідні з розмовою', cls:'s-out', vals:outC}, {label:'Вихідні без відповіді', cls:'s-outn', vals:outN}]}])}</div>
@@ -9295,11 +9302,12 @@ const monHours = s => !s ? '—' : (s / 3600).toFixed(1).replace('.', ',') + ' �
 const monMS = s => s == null ? '—' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 const monMin = m => m == null ? '—' : m < 60 ? Math.round(m) + ' хв' : (m / 60).toFixed(1).replace('.', ',') + ' год';
 const OP_COLS = [
-  ['ans', 'Прийнято', s => s.ans], ['out', 'Набрано', s => s.out, (v, s) => `${v}<span class="muted"> / ${s.outConn}</span>`],
+  ['ans', 'Прийнято дзвінків', s => s.ans], ['out', 'Набрано дзвінків', s => s.out, (v, s) => `${v}<span class="muted"> / ${s.outConn}</span>`],
   ['uniq2', 'Номерів', s => s.uniqAll], ['talk', 'Розмови', s => s.talk, v => monHours(v)], ['med', 'Медіана', s => s.med, v => monMS(v != null ? Math.round(v) : null)],
   ['cbN', 'Передзвонів', s => s.cbN, (v, s) => v ? `${v}<span class="muted"> · ${monMin(s.cbMed)}</span>` : '—'],
   ['q30', 'Квал. ≤30 хв', s => s.q30, v => pctS(v)], ['qMed', 'Медіана квал.', s => s.qMed, v => monMin(v != null ? v / 60 : null)],
-  ['noq', 'Без квал.', s => s.noq], ['deals', 'Ордерів', s => s.deals],
+  ['noq', 'Без квал.', s => s.noq], ['ct', 'Channel transfer', s => s.ct], ['deals', 'Ордерів', s => s.deals],
+  ['nco', 'Без компанії', s => s.coChk ? s.nco : null, (v, s) => v == null ? '—' : `${v ? `<span class="chip crit">${v}</span>` : 0}<span class="muted"> з ${s.coChk}</span>`],
 ];
 function opStats(id, a, b){
   const list = MON.prep.calls.filter(c => inSel(c, a, b, MON.shift, MON.line, id));
@@ -9324,7 +9332,7 @@ function monOperators(){
   return `<section class="mon-sec"><h2>Оператори</h2><p class="sub">Лише склад КС. Прийнято і набрано — дзвінки, де оператор власник у HubSpot; після «/» — вихідні з розмовою. Передзвонів — пропущені, яким він передзвонив, і медіана часу до передзвону. Швидкість кваліфікації — від кінця дзвінка до першого заповнення поля в HubSpot, норма з посібника 30 хвилин${qAll ? '' : '; історію кваліфікацій HubSpot віддає поступово, цифри з\'являться після кількох оновлень'}. Клік по заголовку — сортування, по імені — фільтр.</p>
     ${rows.length ? `<div class="tbl mon-ops"><table><thead><tr><th>Оператор</th>${OP_COLS.map(c => `<th class="num sortable ${MON.opSort === c[0] ? 'on' : ''}" data-mon-sort="${c[0]}">${c[1]}</th>`).join('')}</tr></thead><tbody>
     ${rows.map(r => `<tr><td><button class="lnk" data-mon-opset="${esc(r.id)}">${esc(opName(r.id))}</button>${MON.prep.owners[r.id]?.off ? ' <span class="chip">неактивний</span>' : ''}</td>${OP_COLS.map(c => `<td class="num">${fmt(c, r.s)}</td>`).join('')}</tr>`).join('')}
-    ${rows.length > 1 ? `<tr class="tot"><td>Усього</td><td class="num">${sum('ans')}</td><td class="num">${sum('out')}<span class="muted"> / ${sum('outConn')}</span></td><td class="num">${sum('uniqAll')}</td><td class="num">${monHours(sum('talk'))}</td><td></td><td class="num">${sum('cbN')}</td><td></td><td></td><td class="num">${sum('noq')}</td><td class="num">${sum('deals')}</td></tr>` : ''}</tbody></table></div>` : '<div class="empty">За цей період дзвінків з операторами КС немає.</div>'}</section>`;
+    ${rows.length > 1 ? `<tr class="tot"><td>Усього</td>${OP_COLS.map(c => { const t = {ans:sum('ans'), out:`${sum('out')}<span class="muted"> / ${sum('outConn')}</span>`, uniq2:sum('uniqAll'), talk:monHours(sum('talk')), cbN:sum('cbN'), noq:sum('noq'), ct:sum('ct'), deals:sum('deals'), nco:sum('coChk') ? `${sum('nco')}<span class="muted"> з ${sum('coChk')}</span>` : ''}[c[0]]; return `<td class="num">${t ?? ''}</td>`; }).join('')}</tr>` : ''}</tbody></table></div>` : '<div class="empty">За цей період дзвінків з операторами КС немає.</div>'}</section>`;
 }
 const MX_METRIC = {ans:['Прийняті вхідні', s => s.ans], out:['Набрані вихідні', s => s.out], cb:['Передзвони', s => s.cb], deals:['Створені ордери', s => s.deals], talk:['Хвилини розмов', s => Math.round(s.talk / 60)], noq:['Без кваліфікації', s => s.noq], deal:['Дзвінки Deal', s => s.deal]};
 function monMatrix(){
@@ -9339,7 +9347,7 @@ function monMatrix(){
     if (c.dir === 1 && c.st === 0) add(c.own, k, 'ans'); if (c.dir === 0) add(c.own, k, 'out');
     if (c.st === 0 && c.dur > 0) add(c.own, k, 'talk', c.dur); if (c.noq) add(c.own, k, 'noq'); if (c.q === 'Deal') add(c.own, k, 'deal');
   });
-  dealsIn(a, b).forEach(d => { if (d.oid && d.grp === 'cs') add(d.oid, bucketOf(kDate(d.crT), g), 'deals'); });
+  dealsIn(a, b).forEach(d => { if (d.oid && d.grp === 'cs') add(d.oid, bucketOf(d.ds, g), 'deals'); });
   P.calls.forEach(c => { if (c.kind === 'miss' && !c.rep && c.cbBy && P.isCs(c.cbBy) && c.day >= a && c.day <= b && (MON.line === 'all' || c.line === MON.line)) add(c.cbBy, bucketOf(c.day, g), 'cb'); });
   const val = (o, k) => { const c = cell[key(o, k)]; return c ? m[1](c) : 0; };
   const mx = Math.max(1, ...ops.flatMap(o => keys.map(k => val(o, k))));
@@ -9362,11 +9370,11 @@ function monMissed(){
   });
   const mx = Math.max(1, ...miss.flat());
   const chiH = h => hmOf(TZC, kyivMs(P.today, String(h).padStart(2, '0') + ':00')).slice(0, 2);
-  let grid = `<div class="hm"><span></span>${Array.from({length:24}, (_, h) => `<span class="hh">${String(h).padStart(2, '0')}</span>`).join('')}`;
+  let grid = `<div class="hm"><span class="hh">Київ</span>${Array.from({length:24}, (_, h) => `<span class="hh">${String(h).padStart(2, '0')}</span>`).join('')}`;
   miss.forEach((row, d) => { grid += `<span class="hd">${DOW_UA[d]}</span>` + row.map((v, h) => `<span class="hc2" style="${v ? `background:color-mix(in srgb,var(--crit) ${Math.round(10 + v / mx * 70)}%,transparent)` : ''}" title="${DOW_UA[d]} ${String(h).padStart(2, '0')}:00 Київ (${chiH(h)}:00 Чикаго): пропущено ${v} з ${inb[d][h]} вхідних">${v || ''}</span>`).join(''); });
-  grid += `<span></span>${Array.from({length:24}, (_, h) => `<span class="hh muted">${chiH(h)}</span>`).join('')}</div>`;
+  grid += `<span class="hh">Чикаго</span>${Array.from({length:24}, (_, h) => `<span class="hh muted">${chiH(h)}</span>`).join('')}</div>`;
   return `<section class="mon-sec"><h2>Пропущені</h2><p class="sub">Де за період губляться дзвінки: день тижня × година. Верхній ряд годин — Київ, нижній — Чикаго. Наведіть на клітинку, щоб побачити пропущені з усіх вхідних.</p>
-    <div class="mon-hm">${grid}</div>${monTimeline()}</section>`;
+    <div class="mon-hm">${grid}</div>${monTimeline()}${monMissLists()}</section>`;
 }
 
 function monOrders(){
@@ -9437,12 +9445,12 @@ function monStaff(){
   const plan = plannedGrid(); let short = 0, need = 0, have = 0;
   const req = offered.map((row, d) => row.map((n, h) => { const lam = nDow[d] ? n / nDow[d] : 0; const N = erlangN(lam, aht, +E.sec, E.sl / 100, E.occ / 100); need += N; have += plan[d][h]; if (plan[d][h] < N) short++; return {lam, N}; }));
   const chiH = h => hmOf(TZC, kyivMs(P.today, String(h).padStart(2, '0') + ':00')).slice(0, 2);
-  let grid = `<div class="hm"><span></span>${Array.from({length:24}, (_, h) => `<span class="hh">${String(h).padStart(2, '0')}</span>`).join('')}`;
+  let grid = `<div class="hm"><span class="hh">Київ</span>${Array.from({length:24}, (_, h) => `<span class="hh">${String(h).padStart(2, '0')}</span>`).join('')}`;
   req.forEach((row, d) => { grid += `<span class="hd">${DOW_UA[d]}</span>` + row.map((x, h) => {
     const pl = plan[d][h]; const A = x.lam * aht / 3600; const slp = x.lam ? Math.round(erlangSL(pl, A, +E.sec, aht) * 100) : null;
     const cls = !x.N && !pl ? '' : pl < x.N ? 'short' : pl > x.N + 1 ? 'over' : 'okc';
     return `<span class="hc2 ${cls}" title="${DOW_UA[d]} ${String(h).padStart(2, '0')}:00 Київ (${chiH(h)}:00 Чикаго): у середньому ${x.lam.toFixed(1).replace('.', ',')} дзвінків за годину, потрібно ${x.N}, у розкладі ${pl}${slp != null ? `; з ${pl} людьми відповідь за ${E.sec} с отримають ≈${slp}%` : ''}">${x.N || ''}${pl !== x.N && (x.N || pl) ? `<sub>${pl}</sub>` : ''}</span>`; }).join(''); });
-  grid += `<span></span>${Array.from({length:24}, (_, h) => `<span class="hh muted">${chiH(h)}</span>`).join('')}</div>`;
+  grid += `<span class="hh">Чикаго</span>${Array.from({length:24}, (_, h) => `<span class="hh muted">${chiH(h)}</span>`).join('')}</div>`;
   return `<section class="mon-sec"><h2>Скільки людей потрібно на лінії</h2>
     <p class="sub">Розрахунок за формулою Erlang C — стандартний метод планування контакт-центрів. Вхідні: середня кількість дзвінків (прийняті і справжні пропущені) за ${dsUa(a)}–${dsUa(b)} для кожного дня тижня і години. Середня тривалість обробки ${monMS(Math.round(aht))} (розмова ${monMS(Math.round(aht - E.acw))} + ${E.acw} с після дзвінка). Ціль: ${E.sl}% дзвінків приймаються за ${E.sec} с, зайнятість людини не вище ${E.occ}%. Велике число — скільки потрібно, мале — скільки стоїть у розкладі змін.</p>
     <div class="row" style="margin-bottom:8px"><span class="chip ${short ? 'crit' : 'ok'}">Годин з нестачею людей: ${short} з 168</span><span class="chip">Потрібно ${need} людино-годин на тиждень</span><span class="chip">У розкладі ${have}</span><button class="lnk small" data-mon-tab="setup">Змінити ціль або розклад</button></div>
@@ -9498,7 +9506,7 @@ function funnelPlot(points, p0, label){
 }
 function monResults(){
   const P = MON.prep; const [a, b] = monRange();
-  const coh = dealsIn(a, b).filter(d => MON.dgrp === 'all' || d.grp === MON.dgrp);
+  const coh = dealsIn(a, b, MON.op, true).filter(d => MON.dgrp === 'all' || d.grp === MON.dgrp);
   const res = coh.filter(d => d.out !== 'open'); const won = res.filter(d => d.out === 'won');
   const lostUs = coh.filter(d => d.lostBy === 'us').length, lostCl = coh.filter(d => d.lostBy === 'client').length;
   // Revenue: every order that reached Arrived To Hub or later and was not cancelled; «paid» is the part already in Paid
@@ -9508,16 +9516,25 @@ function monResults(){
   // location base rates over all 13 weeks (bigger base than the period)
   const base = {}; P.deals.filter(d => d.out !== 'open' && d.grp !== 'other').forEach(d => { const k = d.loc || '—'; const o = base[k] || (base[k] = {k:0, n:0}); o.n++; if (d.out === 'won') o.k++; });
   const pLoc = d => { const o = base[d.loc || '—']; return o && o.n >= 10 ? o.k / o.n : p0; };
-  const G = [['all','Усі'],['cs','Створені КС'],['client','Клієнт без власника'],['insta','Insta (FR)']];
-  let h = `<section class="mon-sec"><h2>Результати ордерів</h2><p class="sub">Ордери, створені за ${dsUa(a)}–${dsUa(b)}. Виконаний — дійшов до Processed, Closed або Paid. Скасований — Cancelled By Us або Customer Cancelled. Решта ще відкриті й у частку не входять. Виручка — сума (amount) усіх нескасованих ордерів, що дійшли до Arrived To Hub або далі; оплачено — ті з них, що вже в Paid. Біля частки — 95% довірчий інтервал (метод Вілсона): що менше ордерів, то він ширший.</p>
+  const G = [['all','Усі'],['cs','Створені КС'],['client','Клієнт без власника'],['insta','Insta (FR)'],['other','Інші власники']];
+  let h = `<section class="mon-sec"><h2>Результати ордерів</h2><p class="sub">Ордери, створені за ${dsUa(a)}–${dsUa(b)} за календарем Чикаго, як у фільтрі Create date у HubSpot. «Усі» — весь пайплайн FREITTY Hub Orders без тестових ордерів; «Інші власники» — ордери людей не зі складу КС. Виконаний — дійшов до Processed, Closed або Paid. Скасований — Cancelled By Us або Customer Cancelled. Решта ще відкриті й у частку не входять. Виручка — сума (amount) усіх нескасованих ордерів, що дійшли до Arrived To Hub або далі; оплачено — ті з них, що вже в Paid. Біля частки — 95% довірчий інтервал (метод Вілсона): що менше ордерів, то він ширший.</p>
     <div class="svcchips" style="margin-bottom:12px">${G.map(([k, l]) => `<button data-mon-dgrp="${k}" class="${MON.dgrp === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="mon-h">
       <div class="hc"><div class="t">Створено</div><div class="v">${coh.length}</div><div class="d">Відкритих ${coh.length - res.length}</div></div>
-      <div class="hc"><div class="t">Виконано</div><div class="v">${res.length ? Math.round(p0 * 100) + '%' : '—'}</div><div class="d">${won.length} з ${res.length} закритих${res.length ? ` · інтервал ${wilson(won.length, res.length).map(x => Math.round(x * 100)).join('–')}%` : ''}</div></div>
+      <div class="hc"><div class="t">Виконані серед закритих</div><div class="v">${!res.length ? '—' : res.length < 10 ? `${won.length} з ${res.length}` : Math.round(p0 * 100) + '%'}</div><div class="d">${won.length} з ${res.length} закритих${res.length ? ` · інтервал ${wilson(won.length, res.length).map(x => Math.round(x * 100)).join('–')}%` : ''}</div></div>
       <div class="hc"><div class="t">Скасовано</div><div class="v">${lostUs + lostCl}</div><div class="d">Нами ${lostUs} · клієнтом ${lostCl}</div></div>
       <div class="hc"><div class="t">Виручка від Arrived To Hub</div><div class="v">${monMoney(rev)}</div><div class="d">${arr.length} ордерів · середній чек ${arr.length ? monMoney(rev / arr.length) : '—'}</div></div>
       <div class="hc"><div class="t">З неї оплачено</div><div class="v">${monMoney(paidRev)}</div><div class="d">Чекає оплати ${monMoney(rev - paidRev)} (Arrived, In Progress, Processed, Closed)</div></div>
     </div>`;
+  // the same numbers as the HubSpot board: count and Total amount per stage
+  const SO = ['1368516779','1406172998','1368516780','1368516781','1368516782','1368516783','1368516784','1369952597','1368516785','1369952598'];
+  const bySt = {}; coh.forEach(d => { const o = bySt[d.st] || (bySt[d.st] = {n:0, s:0}); o.n++; o.s += d.amt || 0; });
+  const STN = MON.data.stages || {};
+  h += `<details class="mon-board"><summary>Звірка з дошкою HubSpot: ордери і Total amount по стадіях</summary>
+    <p class="small muted">Ті самі ордери, що й у картках вище, по їхній поточній стадії. На дошці FREITTY Pipeline поставте Create date «is between» на ці дні — суми мають збігтися (тестові ордери тут не рахуються).</p>
+    <div class="tbl"><table><thead><tr><th>Стадія</th><th class="num">Ордерів</th><th class="num">Total amount</th></tr></thead><tbody>
+    ${SO.filter(x => bySt[x]).map(x => `<tr><td>${esc(STN[x] || x)}</td><td class="num">${bySt[x].n}</td><td class="num">${monMoney(bySt[x].s)}</td></tr>`).join('')}
+    <tr class="tot"><td>Усього</td><td class="num">${coh.length}</td><td class="num">${monMoney(coh.reduce((x, d) => x + (d.amt || 0), 0))}</td></tr></tbody></table></div></details>`;
   // by operator (deal owner), compared with their location mix
   const byOp = {}; coh.filter(d => d.grp === 'cs' && d.oid).forEach(d => { const o = byOp[d.oid] || (byOp[d.oid] = {id:d.oid, all:0, k:0, n:0, e:0, v:0, lost:0, rev:0, paidN:0}); o.all++; if (d.out !== 'open'){ o.n++; o.e += pLoc(d); o.v += pLoc(d) * (1 - pLoc(d)); if (d.out === 'won') o.k++; else o.lost++; } if (d.arr){ o.rev += d.amt || 0; o.paidN++; if (d.paid) o.paid = (o.paid || 0) + (d.amt || 0); } });
   const ops = Object.values(byOp).sort((x, y) => y.rev - x.rev);
@@ -9544,6 +9561,58 @@ function monResults(){
   h += `<div class="mon-two2"><div><h3 class="mon-h3">Причини скасувань</h3>${lost.length ? `<div class="tbl"><table><tbody>${Object.entries(why).sort((x, y) => y[1] - x[1]).map(([k, n]) => `<tr><td>${esc(k)}</td><td class="num">${n}</td><td class="num">${pctS(pct(n, lost.length))}</td></tr>`).join('')}</tbody></table></div>${why['Не вказано'] ? `<p class="small muted">Причину не вказано в ${pct(why['Не вказано'], lost.length)}% скасувань: без неї не видно, чому ордери губляться.</p>` : ''}` : '<div class="empty">Скасувань немає.</div>'}</div>
     <div><h3 class="mon-h3">Повторні клієнти</h3><div class="tbl"><table><tbody><tr><td>Компаній з ордерами</td><td class="num">${Object.keys(byCo).length}</td></tr><tr><td>З них зробили 2 і більше ордерів</td><td class="num">${rep.length} (${pctS(pct(rep.length, Object.keys(byCo).length))})</td></tr><tr><td>Частка ордерів від таких компаній</td><td class="num">${pctS(pct(rep.reduce((x, y) => x + y, 0), coh.length))}</td></tr></tbody></table></div><p class="small muted">Компанія — за назвою в угоді. Лише в межах періоду, тож на коротких періодах частка занижена.</p></div></div></section>`;
   return h;
+}
+
+// Missed calls nobody called back, and numbers that tried several times a day. Numbers stay in HubSpot (POL-02): the link opens the call there.
+function monMissLists(){
+  const P = MON.prep; const D = MON.data; const [a, b] = monRange();
+  const sel = P.calls.filter(c => c.kind === 'miss' && inSel(c, a, b, MON.shift, MON.line, 'all'));
+  const url = c => c.id ? `https://app.hubspot.com/calls/${D.portal}/review/${c.id}` : null;
+  const lnk = c => url(c) ? `<a href="${url(c)}" target="_blank" rel="noopener">Відкрити в HubSpot</a>` : '<span class="muted">—</span>';
+  const when = c => `${dsUa(c.day)} ${hmOf(TZK, c.t)}<span class="muted"> · ${hmOf(TZC, c.t)} Чикаго</span>`;
+  const chain = {}; sel.forEach(c => { if (c.ph) (chain[c.ph + '|' + c.day] = chain[c.ph + '|' + c.day] || []).push(c); });
+  const tries = c => (c.ph && chain[c.ph + '|' + c.day] || [c]).length;
+  const none = sel.filter(c => !c.rep && c.cb === 'none').sort((x, y) => y.t - x.t);
+  const multi = Object.values(chain).filter(l => l.length >= 2).map(l => ({l, last:l[l.length - 1]})).sort((x, y) => y.l.length - x.l.length || y.last.t - x.last.t);
+  const real = sel.filter(c => !c.rep); const hung = real.filter(c => c.st === 2).length;
+  const outcome = c => c.cb === 'ok' || c.cb === 'late' ? `<span class="chip ${c.cb === 'ok' ? 'ok' : 'warn'}">Передзвонили через ${Math.round(c.cbMin)} хв${c.cbBy ? ' · ' + esc(opName(c.cbBy)) : ''}</span>`
+    : c.cb === 'self' ? '<span class="chip">Додзвонився сам</span>' : c.cb === 'wait' ? '<span class="chip">Ще в межах 10 хв</span>' : '<span class="chip crit">Без передзвону</span>';
+  const LIM = 100;
+  return `<h3 class="mon-h3">Не передзвонили · ${none.length}</h3>
+    <p class="sub">Пропущені за ${dsUa(a)}${a !== b ? '–' + dsUa(b) : ''}, після яких ніхто не набрав цей номер і клієнт не додзвонився сам протягом доби. Номер відкривається в HubSpot за посиланням: у вікі номери клієнтів не зберігаються (POL-02).</p>
+    ${none.length ? `<div class="tbl"><table><thead><tr><th>Коли (Київ)</th><th>Лінія</th><th class="num">Спроб за день</th><th>Дзвінок</th></tr></thead><tbody>
+    ${none.slice(0, LIM).map(c => `<tr><td>${when(c)}</td><td>${esc(c.line || '—')}</td><td class="num">${tries(c)}</td><td>${lnk(c)}</td></tr>`).join('')}</tbody></table></div>${none.length > LIM ? `<p class="small muted">Показано ${LIM} найновіших з ${none.length}.</p>` : ''}` : '<div class="empty">Усім пропущеним за період передзвонили.</div>'}
+    <h3 class="mon-h3">Дзвонили кілька разів за день · ${multi.length}</h3>
+    <p class="sub">Номери, з яких за один день було 2 і більше пропущених. Три пропущені поспіль від одного клієнта — привід передзвонити негайно.</p>
+    ${multi.length ? `<div class="tbl"><table><thead><tr><th>Останній дзвінок (Київ)</th><th>Лінія</th><th class="num">Пропущених</th><th>Що далі</th><th>Дзвінок</th></tr></thead><tbody>
+    ${multi.slice(0, LIM).map(({l, last}) => `<tr><td>${when(last)}</td><td>${esc(last.line || '—')}</td><td class="num">${l.length >= 3 ? `<span class="chip crit">${l.length}</span>` : l.length}</td><td>${outcome(last)}</td><td>${lnk(last)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Таких номерів за період немає.</div>'}
+    <p class="small muted">З ${real.length} пропущених клієнт сам поклав трубку до відповіді в ${hung} (статус Canceled), решта ${real.length - hung} — дзвінок ніхто не взяв (Missed). Скільки секунд дзвонило, HubSpot для пропущених не записує, тому відсікти дзвінки коротші за 25 секунд за даними HubSpot не можна.</p>`;
+}
+
+// Calls qualified as Deal, Channel Transfer or Follow-up must sit on a contact with a name and a company; CS orders must have a company.
+function monCompany(){
+  const P = MON.prep; const D = MON.data; const [a, b] = monRange();
+  const head = `<section class="mon-sec"><h2>Компанія та ім'я на контакті</h2>`;
+  if (D.coError) return head + `<div class="mon-err">${esc(D.coError.msg)}</div></section>`;
+  const calls = P.calls.filter(c => c.co != null && inSel(c, a, b));
+  const deals = dealsIn(a, b).filter(d => d.cob != null && d.grp === 'cs');
+  if (!calls.length && !deals.length) return head + `<div class="empty">${P.calls.some(c => c.co != null) ? 'За період немає дзвінків Deal, Channel Transfer чи Follow-up.' : 'Ще перевіряю в HubSpot, до яких контактів прив\'язані дзвінки. Цифри з\'являться за кілька хвилин.'}</div></section>`;
+  const prob = c => !(c.co & 1) ? 'Дзвінок не прив\'язаний до контакту' : [!(c.co & 2) ? 'немає компанії' : '', !(c.co & 4) ? 'немає імені' : ''].filter(Boolean).join(', ').replace(/^./, m => m.toUpperCase());
+  const by = {}; const o = id => by[id] || (by[id] = {id, n:0, noC:0, noN:0, noK:0, dn:0, dnoC:0});
+  calls.forEach(c => { if (!c.own) return; const x = o(c.own); x.n++; if (!(c.co & 1)) x.noK++; else { if (!(c.co & 2)) x.noC++; if (!(c.co & 4)) x.noN++; } });
+  deals.forEach(d => { const x = o(d.oid); x.dn++; if (!(d.cob & 2)) x.dnoC++; });
+  const rows = Object.values(by).sort((x, y) => (y.noC + y.noK + y.dnoC) - (x.noC + x.noK + x.dnoC) || y.n - x.n);
+  const cell = (v, n) => n ? `${v ? `<span class="chip crit">${v}</span>` : 0}<span class="muted"> з ${n}</span>` : '<span class="muted">—</span>';
+  const items = [
+    ...calls.filter(c => (c.co & 7) !== 7).map(c => ({t:c.t, who:c.own, what:c.q, why:prob(c), url:`https://app.hubspot.com/calls/${D.portal}/review/${c.id}`, label:'Дзвінок'})),
+    ...deals.filter(d => !(d.cob & 2)).map(d => ({t:d.crT, who:d.oid, what:'Ордер ' + (d.num || d.id), why:'Ордер без компанії', url:`https://app.hubspot.com/contacts/${D.portal}/record/0-3/${d.id}`, label:'Ордер'})),
+  ].sort((x, y) => y.t - x.t);
+  const LIM = 100;
+  return head + `<p class="sub">Дзвінки з кваліфікацією Deal, Channel Transfer або Follow Up / Update: чи прив'язаний дзвінок до контакту, чи в контакту є ім'я і компанія. Ордери КС: чи прив'язана компанія. Перевіряється в HubSpot у фоні; те, що виправили пізніше, оновлюється протягом тижня кожні 3 години.</p>
+    <div class="tbl"><table><thead><tr><th>Оператор</th><th class="num">Дзвінки без компанії</th><th class="num">Контакт без імені</th><th class="num">Дзвінки без контакту</th><th class="num">Ордери без компанії</th></tr></thead><tbody>
+    ${rows.map(x => `<tr><td><button class="lnk" data-mon-opset="${esc(x.id)}">${esc(opName(x.id))}</button></td><td class="num">${cell(x.noC, x.n - x.noK)}</td><td class="num">${cell(x.noN, x.n - x.noK)}</td><td class="num">${cell(x.noK, x.n)}</td><td class="num">${cell(x.dnoC, x.dn)}</td></tr>`).join('')}</tbody></table></div>
+    ${items.length ? `<h3 class="mon-h3">Що виправити · ${items.length}</h3><div class="tbl"><table><thead><tr><th>Коли (Київ)</th><th>Оператор</th><th>Що</th><th>Проблема</th><th></th></tr></thead><tbody>
+    ${items.slice(0, LIM).map(x => `<tr><td>${dsUa(kDate(x.t))} ${hmOf(TZK, x.t)}</td><td>${x.who ? esc(opName(x.who)) : '<span class="muted">—</span>'}</td><td>${esc(x.what || '')}</td><td>${esc(x.why)}</td><td><a href="${x.url}" target="_blank" rel="noopener">Відкрити в HubSpot</a></td></tr>`).join('')}</tbody></table></div>${items.length > LIM ? `<p class="small muted">Показано ${LIM} найновіших з ${items.length}.</p>` : ''}` : '<div class="empty">Усе прив\'язано.</div>'}</section>`;
 }
 
 /* Settings tab: who is CS, staffing target */
@@ -9684,7 +9753,8 @@ function render(){
   if (r.view === 'old'){ window.show(r.p); return; }
   if (r.view === 'redirect'){ location.replace('#' + r.to); return; }
   const oldVer = r.view === 'doc' && /^(ver|diff)-/.test(r.anchor || '');
-  const routeKey = r.view === 'doc' && !oldVer ? 'doc-' + slug(r.code) : route;
+  // the access level is part of the key: after a reload the role arrives a moment later and the page must draw again
+  const routeKey = (r.view === 'doc' && !oldVer ? 'doc-' + slug(r.code) : route) + (S.admin ? '' : '|ro');
   $('#side').innerHTML = sideHtml(route);
   const prog = myProgress(); const chip = $('#meChip');
   $('#meCnt').textContent = S.uid && prog.req.length ? `${prog.ok}/${prog.req.length}` : '—';
